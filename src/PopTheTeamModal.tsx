@@ -90,7 +90,7 @@ export default function PopTheTeamModal({
           ctx.fillStyle = '#10b981'
           ctx.font = 'bold 15px sans-serif'
           ctx.fillText('SEVA·GIS Diagnostic Snapshot', 20, 40)
-          ctx.fillStyle = '#94a3b8'
+          ctx.fillStyle = '#64748b'
           ctx.font = '12px sans-serif'
           ctx.fillText(`Recorded: ${new Date().toLocaleTimeString()}`, 20, 75)
           ctx.fillText(`Parcel: ${farmName || 'Active AOI'}`, 20, 105)
@@ -194,7 +194,7 @@ ${stack || 'None'}`
         position: 'fixed',
         inset: 0,
         zIndex: 999999,
-        background: 'rgba(2, 6, 23, 0.85)',
+        background: 'rgba(15, 23, 42, 0.35)',
         backdropFilter: 'blur(10px)',
         display: 'grid',
         placeItems: 'center',
@@ -211,12 +211,12 @@ ${stack || 'None'}`
         style={{
           width: '100%',
           maxWidth: '560px',
-          background: 'linear-gradient(180deg, #061710 0%, #030b08 100%)',
+          background: '#ffffff',
           border: '1.5px solid #10b981',
           boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.75), 0 0 35px rgba(16, 185, 129, 0.25)',
           borderRadius: '20px',
           padding: '24px 26px',
-          color: '#e2e8f0',
+          color: '#334155',
           position: 'relative',
           overflow: 'hidden',
           fontFamily: 'system-ui, -apple-system, sans-serif',
@@ -246,19 +246,19 @@ ${stack || 'None'}`
               position: 'absolute',
               top: '18px',
               right: '18px',
-              background: '#0c2217',
-              border: '1px solid #1a4230',
+              background: '#f1f5f9',
+              border: '1px solid #334155',
               borderRadius: '50%',
               width: '32px',
               height: '32px',
               display: 'grid',
               placeItems: 'center',
-              color: '#94a3b8',
+              color: '#64748b',
               cursor: 'pointer',
               transition: 'all 0.15s ease',
             }}
             onMouseEnter={(e) => { e.currentTarget.style.color = '#fff'; e.currentTarget.style.borderColor = '#10b981' }}
-            onMouseLeave={(e) => { e.currentTarget.style.color = '#94a3b8'; e.currentTarget.style.borderColor = '#1a4230' }}
+            onMouseLeave={(e) => { e.currentTarget.style.color = '#64748b'; e.currentTarget.style.borderColor = '#334155' }}
           >
             <X size={16} />
           </button>
@@ -273,7 +273,7 @@ ${stack || 'None'}`
               gap: '6px',
               background: 'rgba(16, 185, 129, 0.15)',
               border: '1px solid rgba(52, 211, 153, 0.4)',
-              color: '#34d399',
+              color: '#059669',
               padding: '3px 10px',
               borderRadius: '999px',
               fontSize: '11px',
@@ -287,8 +287,8 @@ ${stack || 'None'}`
                 width: '6px',
                 height: '6px',
                 borderRadius: '50%',
-                background: '#34d399',
-                boxShadow: '0 0 8px #34d399',
+                background: '#059669',
+                boxShadow: '0 0 8px #059669',
                 display: 'inline-block',
               }}
             />
@@ -304,7 +304,7 @@ ${stack || 'None'}`
             fontSize: '22px',
             fontWeight: 800,
             letterSpacing: '-0.02em',
-            color: '#f8fafc',
+            color: '#0f172a',
             display: 'flex',
             alignItems: 'center',
             gap: '10px',
@@ -319,18 +319,18 @@ ${stack || 'None'}`
             margin: '0 0 16px',
             fontSize: '13.5px',
             lineHeight: 1.5,
-            color: '#94a3b8',
+            color: '#64748b',
           }}
         >
           Is the map, satellite analysis, or page not responding? Click{' '}
-          <strong style={{ color: '#34d399' }}>Pop the Team</strong> to automatically alert the SEVA Engineering Team with live diagnostic telemetry and attached screenshots.
+          <strong style={{ color: '#059669' }}>Pop the Team</strong> to automatically alert the SEVA Engineering Team with live diagnostic telemetry and attached screenshots.
         </p>
 
         {/* Diagnostic Snapshot Box */}
         <div
           style={{
-            background: 'rgba(12, 34, 23, 0.65)',
-            border: '1px solid #1a4230',
+            background: '#f8fafc',
+            border: '1px solid #334155',
             borderRadius: '12px',
             padding: '12px 14px',
             marginBottom: '16px',
@@ -338,8 +338,8 @@ ${stack || 'None'}`
           }}
         >
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '6px' }}>
-            <span style={{ color: '#86efac', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '6px' }}>
-              <ShieldAlert size={14} color="#34d399" />
+            <span style={{ color: '#047857', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '6px' }}>
+              <ShieldAlert size={14} color="#059669" />
               Detected Issue State
             </span>
             <span style={{ color: '#64748b', fontSize: '11px' }}>
@@ -348,14 +348,14 @@ ${stack || 'None'}`
           </div>
           <div
             style={{
-              color: '#fca5a5',
+              color: '#b91c1c',
               fontFamily: 'monospace',
               fontSize: '11.5px',
               wordBreak: 'break-word',
-              background: '#040d08',
+              background: '#fff1f2',
               padding: '8px 10px',
               borderRadius: '8px',
-              border: '1px solid #233e31',
+              border: '1px solid #fecaca',
               maxHeight: '90px',
               overflowY: 'auto',
             }}
@@ -363,8 +363,8 @@ ${stack || 'None'}`
             {errorSummary}
           </div>
           {farmName && (
-            <div style={{ marginTop: '8px', color: '#94a3b8', fontSize: '11.5px' }}>
-              Active Parcel: <strong style={{ color: '#cbd5e1' }}>{farmName}</strong> {farmLocation ? `(${farmLocation})` : ''}
+            <div style={{ marginTop: '8px', color: '#64748b', fontSize: '11.5px' }}>
+              Active Parcel: <strong style={{ color: '#0f172a' }}>{farmName}</strong> {farmLocation ? `(${farmLocation})` : ''}
             </div>
           )}
         </div>
@@ -373,7 +373,7 @@ ${stack || 'None'}`
         {result ? (
           <div
             style={{
-              background: 'linear-gradient(135deg, rgba(6, 78, 59, 0.9) 0%, rgba(4, 120, 87, 0.8) 100%)',
+              background: 'linear-gradient(135deg, #ecfdf5 0%, #d1fae5 100%)',
               border: '1.5px solid #10b981',
               borderRadius: '14px',
               padding: '16px',
@@ -388,7 +388,7 @@ ${stack || 'None'}`
             <h3 style={{ margin: '0 0 6px', color: '#ffffff', fontSize: '16px', fontWeight: 700 }}>
               {result.success ? 'SEVA Team Alert Submitted' : 'Alert Could Not Be Confirmed'}
             </h3>
-            <p style={{ margin: '0 0 12px', color: '#d1fae5', fontSize: '12.5px', lineHeight: 1.45 }}>
+            <p style={{ margin: '0 0 12px', color: '#065f46', fontSize: '12.5px', lineHeight: 1.45 }}>
               {result.message} You can also use a direct option below:
             </p>
             <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', justifyContent: 'center', marginBottom: '14px' }}>
@@ -432,9 +432,9 @@ ${stack || 'None'}`
                 type="button"
                 onClick={handleDownloadReport}
                 style={{
-                  background: '#042f2e',
-                  color: '#5eead4',
-                  border: '1px solid #14b8a6',
+                  background: '#ecfdf5',
+                  color: '#0f766e',
+                  border: '1px solid #0f766e',
                   padding: '7px 12px',
                   borderRadius: '6px',
                   fontSize: '11.5px',
@@ -453,7 +453,7 @@ ${stack || 'None'}`
                 onClick={() => window.location.reload()}
                 style={{
                   background: '#ffffff',
-                  color: '#064e3b',
+                  color: '#065f46',
                   border: 'none',
                   padding: '7px 14px',
                   borderRadius: '8px',
@@ -471,9 +471,9 @@ ${stack || 'None'}`
               <button
                 onClick={handleHardReload}
                 style={{
-                  background: '#042f2e',
-                  color: '#5eead4',
-                  border: '1px solid #14b8a6',
+                  background: '#ecfdf5',
+                  color: '#0f766e',
+                  border: '1px solid #0f766e',
                   padding: '7px 14px',
                   borderRadius: '8px',
                   fontSize: '12px',
@@ -492,9 +492,9 @@ ${stack || 'None'}`
         ) : (
           <form onSubmit={handlePopTeam} style={{ display: 'flex', flexDirection: 'column', gap: '12px', marginBottom: '16px' }}>
             {/* Image attachment section */}
-            <div style={{ background: '#05140d', border: '1px dashed #1e4530', borderRadius: '10px', padding: '10px 12px' }}>
+            <div style={{ background: '#f8fafc', border: '1px dashed #e2e8f0', borderRadius: '10px', padding: '10px 12px' }}>
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '8px', flexWrap: 'wrap', gap: '6px' }}>
-                <span style={{ fontSize: '12px', fontWeight: 600, color: '#86efac', display: 'flex', alignItems: 'center', gap: '5px' }}>
+                <span style={{ fontSize: '12px', fontWeight: 600, color: '#047857', display: 'flex', alignItems: 'center', gap: '5px' }}>
                   📸 Attach Images ({images.length})
                 </span>
                 <div style={{ display: 'flex', gap: '6px' }}>
@@ -504,7 +504,7 @@ ${stack || 'None'}`
                     style={{
                       background: 'rgba(16, 185, 129, 0.15)',
                       border: '1px solid #10b981',
-                      color: '#a7f3d0',
+                      color: '#065f46',
                       borderRadius: '6px',
                       padding: '4px 8px',
                       fontSize: '11px',
@@ -521,7 +521,7 @@ ${stack || 'None'}`
                     style={{
                       background: 'rgba(255, 255, 255, 0.08)',
                       border: '1px solid rgba(255, 255, 255, 0.15)',
-                      color: '#e2e8f0',
+                      color: '#334155',
                       borderRadius: '6px',
                       padding: '4px 8px',
                       fontSize: '11px',
@@ -561,7 +561,7 @@ ${stack || 'None'}`
             </div>
 
             <div>
-              <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#94a3b8', marginBottom: '5px' }}>
+              <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#64748b', marginBottom: '5px' }}>
                 Quick notes on what happened (optional):
               </label>
               <textarea
@@ -571,24 +571,24 @@ ${stack || 'None'}`
                 placeholder="e.g., Map stayed dark, Sentinel-2 analysis timed out, borewell not showing, etc."
                 style={{
                   width: '100%',
-                  background: '#05110b',
-                  border: '1px solid #1e3a2b',
+                  background: '#ffffff',
+                  border: '1px solid #cbd5e1',
                   borderRadius: '8px',
                   padding: '8px 12px',
-                  color: '#f8fafc',
+                  color: '#0f172a',
                   fontSize: '12.5px',
                   boxSizing: 'border-box',
                   outline: 'none',
                   resize: 'none',
                 }}
                 onFocus={(e) => (e.target.style.borderColor = '#10b981')}
-                onBlur={(e) => (e.target.style.borderColor = '#1e3a2b')}
+                onBlur={(e) => (e.target.style.borderColor = '#cbd5e1')}
               />
             </div>
 
             {showEmailField ? (
               <div>
-                <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#94a3b8', marginBottom: '5px' }}>
+                <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#64748b', marginBottom: '5px' }}>
                   Contact Email (optional, for engineer reply):
                 </label>
                 <div style={{ position: 'relative' }}>
@@ -604,11 +604,11 @@ ${stack || 'None'}`
                     placeholder="yourname@gmail.com"
                     style={{
                       width: '100%',
-                      background: '#05110b',
-                      border: '1px solid #1e3a2b',
+                      background: '#ffffff',
+                      border: '1px solid #cbd5e1',
                       borderRadius: '8px',
                       padding: '9px 12px 9px 36px',
-                      color: '#f8fafc',
+                      color: '#0f172a',
                       fontSize: '13px',
                       boxSizing: 'border-box',
                       outline: 'none',
@@ -624,7 +624,7 @@ ${stack || 'None'}`
                   alignSelf: 'flex-start',
                   background: 'none',
                   border: 'none',
-                  color: '#6ee7b7',
+                  color: '#047857',
                   fontSize: '11.5px',
                   cursor: 'pointer',
                   padding: '2px 0',
@@ -636,7 +636,7 @@ ${stack || 'None'}`
             )}
 
             {errorMsg && (
-              <div style={{ color: '#f87171', fontSize: '12px' }}>
+              <div style={{ color: '#b91c1c', fontSize: '12px' }}>
                 {errorMsg}
               </div>
             )}
@@ -646,7 +646,7 @@ ${stack || 'None'}`
               type="submit"
               disabled={sending}
               style={{
-                background: sending ? '#064e3b' : 'linear-gradient(135deg, #059669 0%, #10b981 100%)',
+                background: sending ? '#065f46' : 'linear-gradient(135deg, #059669 0%, #10b981 100%)',
                 color: '#ffffff',
                 border: 'none',
                 padding: '13px 20px',
@@ -676,13 +676,13 @@ ${stack || 'None'}`
             </button>
 
             {/* Redundant one-click fallback for 100% receipt */}
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '12px', fontSize: '11.5px', color: '#94a3b8' }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '12px', fontSize: '11.5px', color: '#64748b' }}>
               <span>Can't wait?</span>
               <a href={gmailComposeUrl} target="_blank" rel="noreferrer" style={{ color: '#38bdf8', textDecoration: 'underline', display: 'inline-flex', alignItems: 'center', gap: '3px' }}>
                 <ExternalLink size={11} /> Open Directly in Gmail
               </a>
               <span>·</span>
-              <button type="button" onClick={handleDownloadReport} style={{ background: 'none', border: 'none', color: '#6ee7b7', textDecoration: 'underline', cursor: 'pointer', padding: 0 }}>
+              <button type="button" onClick={handleDownloadReport} style={{ background: 'none', border: 'none', color: '#047857', textDecoration: 'underline', cursor: 'pointer', padding: 0 }}>
                 Download .txt Report
               </button>
             </div>
@@ -695,7 +695,7 @@ ${stack || 'None'}`
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
-            borderTop: '1px solid #142a1f',
+            borderTop: '1px solid #e2e8f0',
             paddingTop: '14px',
             fontSize: '12px',
           }}
@@ -704,9 +704,9 @@ ${stack || 'None'}`
             <button
               onClick={() => window.location.reload()}
               style={{
-                background: '#0d1f16',
-                border: '1px solid #1f4532',
-                color: '#a7f3d0',
+                background: '#f8fafc',
+                border: '1px solid #e2e8f0',
+                color: '#065f46',
                 padding: '6px 12px',
                 borderRadius: '6px',
                 cursor: 'pointer',
@@ -721,9 +721,9 @@ ${stack || 'None'}`
             <button
               onClick={handleHardReload}
               style={{
-                background: '#0d1f16',
-                border: '1px solid #1f4532',
-                color: '#cbd5e1',
+                background: '#f8fafc',
+                border: '1px solid #e2e8f0',
+                color: '#0f172a',
                 padding: '6px 12px',
                 borderRadius: '6px',
                 cursor: 'pointer',

@@ -36,7 +36,8 @@ test('App.tsx cleans topbar/sidebar, moves NAVI Field Guide next to Sign Out, em
   assert.ok(topbarMatch, 'Expected <header className="topbar">')
   const topbarHtml = topbarMatch[1]
   assert.match(topbarHtml, /mode-toggle-pill/)
-  assert.match(topbarHtml, /t\('shell\.poweredBy'\)/)
+  // "Powered by open data" belongs next to Sign Out in the bottom rail, not the top bar.
+  assert.doesNotMatch(topbarHtml, /shell\.poweredBy/)
   assert.match(topbarHtml, /<Lang\/>/)
   assert.match(topbarHtml, /aria-label="Notifications"/)
   assert.match(topbarHtml, /top-drive-btn/)
@@ -51,6 +52,7 @@ test('App.tsx cleans topbar/sidebar, moves NAVI Field Guide next to Sign Out, em
   const bottomNavMatch = app.match(/<div className="bottom-nav">([\s\S]*?)<\/div>\s*<\/aside>/)
   assert.ok(bottomNavMatch, 'Expected .bottom-nav inside <aside>')
   assert.match(bottomNavMatch[1], /naviFieldGuide/)
+  assert.match(bottomNavMatch[1], /t\('shell\.poweredBy'\)/)
   assert.match(bottomNavMatch[1], /data-tour-id="pro-signout"/)
   assert.match(bottomNavMatch[1], /className="logout"/)
 

@@ -1,136 +1,207 @@
-import { useEffect, useMemo, useState } from 'react'
-import { Sparkles, MessageCircle } from 'lucide-react'
-import { EXTENDED_CROPS, computeStageAdjustedVerdict, matchCropSpec, type GrowthStage } from './lib/cropstages'
+import { useEffect, useState } from 'react'
+import { Info, X } from 'lucide-react'
 import type { FarmData, WeekRec } from './lib/seva'
-import { getGroundTalk } from './lib/plainTalk'
+import { humanizeAoiCondition } from './lib/humanizeMetrics'
 import { useI18n } from './lib/i18n'
 
 type Props = {
   farm: FarmData & { id: string; name: string; crop?: string; passes?: WeekRec[] }
-  onStageChange?: (stage: GrowthStage) => void
 }
 
-const f = (v: number, d = 1) => (Number.isFinite(v) ? v.toFixed(d) : '—')
+const f = (v: number, d = 2) => (Number.isFinite(v) ? v.toFixed(d) : '—')
 
 export default function FieldHealthScore({ farm }: Props) {
   const { t } = useI18n()
-  const currentNdvi = farm.analysis?.ndvi.mean ?? 0
-  const currentNdmi = farm.analysis?.ndmi.mean ?? 0
+  const [showRef, setShowRef] = useState(false)
 
-  const [cropId, setCropId] = useState(() => {
-    return matchCropSpec(farm.crop || '').id
-  })
-
-  // Synchronize when farm changes
   useEffect(() => {
-    if (farm.crop) {
-      setCropId(matchCropSpec(farm.crop).id)
+    if (!showRef) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setShowRef(false)
     }
-  }, [farm.crop, farm.id])
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [showRef])
 
-  const cropDef = useMemo(() => {
-    return EXTENDED_CROPS.find(c => c.id === cropId) || matchCropSpec(farm.crop || '')
-  }, [cropId, farm.crop])
+  const aoi = humanizeAoiCondition({
+    areaHa: farm.area,
+    analysis: farm.analysis,
+  })
+  const currentNdvi = farm.analysis?.ndvi?.mean
+  const currentNdmi = farm.analysis?.ndmi?.mean
+  const captureDate = farm.analysis?.scene?.datetime ? farm.analysis.scene.datetime.slice(0, 10) : 'Unavailable'
+  const cloudPct = farm.analysis?.scene?.cloud
 
-  const [showFriendAdvice, setShowFriendAdvice] = useState(false)
+  const palette =
+    aoi.conditionTone === 'good'
+      ? { bg: '#dcfce7', border: '#16a34a', text: '#15803d' }
+      : aoi.conditionTone === 'warn'
+        ? { bg: '#fef3c7', border: '#d97706', text: '#b45309' }
+        : aoi.conditionTone === 'bad'
+          ? { bg: '#fee2e2', border: '#dc2626', text: '#b91c1c' }
+          : { bg: '#f1f5f9', border: '#64748b', text: '#334155' }
 
-  const verdict = useMemo(() => {
-    return computeStageAdjustedVerdict(cropDef.id, 'vegetative', currentNdvi, currentNdmi)
-  }, [cropDef.id, currentNdvi, currentNdmi])
-
-  const groundTalk = useMemo(() => {
-    const talk = getGroundTalk('ndvi')
-    return {
-      talk,
-      interp: talk.interpret(currentNdvi)
-    }
-  }, [currentNdvi])
-
-  if (!farm.analysis) return <section className="ag-card" style={{ padding: 16, marginBottom: 20 }}><h3>{t('cropcheck.title')}</h3><p style={{ marginTop: 8, color: 'var(--muted)', fontSize: 12 }}>{t('cropcheck.subtitle')}</p></section>
+  if (!farm.analysis || !aoi.hasAnalysis || aoi.aoiHealthScore === null) {
+    return (
+      <section className="ag-card" style={{ padding: 16, marginBottom: 20, background: '#ffffff', color: '#0f172a', border: '1px solid #cbd5e1', borderRadius: 12 }}>
+        <h3 style={{ margin: 0, fontSize: 15, fontWeight: 800, color: '#0f172a' }}>
+          {t('aoi.conditionTitle', 'Area of Interest (AOI) Condition')}
+        </h3>
+        <p style={{ marginTop: 8, marginBottom: 0, color: '#475569', fontSize: 12.5 }}>
+          {t('common.dataUnavailable', 'Data unavailable')} — {t('aoi.awaitingSatellite', 'Select an area or refresh satellite imagery to compute NDVI and AOI condition score.')}
+        </p>
+      </section>
+    )
+  }
 
   return (
-    <div className="ag-card" style={{ padding: 16, borderRadius: 12, border: '1px solid var(--border)', background: 'var(--card-bg, #fff)', marginBottom: 20 }}>
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12, marginBottom: 14 }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-          {/* Show the actual NDVI reading instead of converting it to a percentage. */}
-          <div style={{
-            width: 58, height: 58, borderRadius: '50%',
-            background: verdict.tone === 'good' ? '#dcfce7' : verdict.tone === 'warn' ? '#fef3c7' : '#fee2e2',
-            border: `3px solid ${verdict.tone === 'good' ? '#16a34a' : verdict.tone === 'warn' ? '#d97706' : '#dc2626'}`,
-            display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center'
-          }}>
-            <b style={{ fontSize: 18, lineHeight: 1, color: verdict.tone === 'good' ? '#15803d' : verdict.tone === 'warn' ? '#b45309' : '#b91c1c' }}>
-              {f(currentNdvi, 2)}
+    <div
+      className="ag-card"
+      style={{ padding: 16, borderRadius: 12, border: '1px solid #cbd5e1', background: '#ffffff', color: '#0f172a', marginBottom: 20 }}
+    >
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
+          <div
+            style={{
+              width: 64,
+              height: 64,
+              borderRadius: '50%',
+              background: palette.bg,
+              border: `3px solid ${palette.border}`,
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'center',
+              justifyContent: 'center',
+              flexShrink: 0,
+            }}
+          >
+            <b style={{ fontSize: 18, lineHeight: 1, color: palette.text }}>
+              {aoi.aoiHealthScore}
             </b>
-            <span style={{ fontSize: 8, fontWeight: 700, color: 'var(--muted)' }}>NDVI</span>
+            <span style={{ fontSize: 10, fontWeight: 700, color: '#334155' }}>/100</span>
           </div>
+
           <div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-              <span style={{ fontSize: 11, fontWeight: 700, letterSpacing: '0.05em', color: 'var(--muted)', textTransform: 'uppercase' }}>
-                {t('cropcheck.title')}
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+              <span style={{ fontSize: 11.5, fontWeight: 700, letterSpacing: '0.04em', color: '#475569', textTransform: 'uppercase' }}>
+                {t('aoi.conditionTitle', 'Area of Interest (AOI) Condition')}
               </span>
+              <button
+                type="button"
+                onClick={() => setShowRef(true)}
+                aria-label="Reference and verification details"
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 4,
+                  padding: '2px 8px',
+                  borderRadius: 999,
+                  border: '1px solid #cbd5e1',
+                  background: '#f8fafc',
+                  color: '#0f172a',
+                  fontSize: 11,
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                }}
+              >
+                <Info size={12} /> Reference
+              </button>
             </div>
-            <h3 style={{ margin: 0, fontSize: 17, fontWeight: 800, color: verdict.tone === 'good' ? '#15803d' : verdict.tone === 'warn' ? '#b45309' : '#b91c1c' }}>
-              {verdict.status}
+            <h3 style={{ margin: '2px 0 4px', fontSize: 17, fontWeight: 800, color: palette.text }}>
+              {aoi.conditionLabel}
             </h3>
-            <span style={{ fontSize: 12, color: 'var(--muted)' }}>
-              Vegetative cover index for {cropDef.name}: {f(currentNdvi, 2)} (NDMI moisture: {f(currentNdmi, 2)})
+            <span style={{ fontSize: 12.5, color: '#334155' }}>
+              NDVI: <strong>{typeof currentNdvi === 'number' ? f(currentNdvi, 2) : '—'}</strong>
+              {typeof currentNdmi === 'number' ? ` · Moisture (NDMI): ${f(currentNdmi, 2)}` : ''}
+              {` · Captured ${captureDate}`}
             </span>
           </div>
-        </div>
-
-        {/* Dynamic Crop & Growth Stage Selectors */}
-        <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-          <select
-            value={cropId}
-            onChange={e => setCropId(e.target.value)}
-            style={{ fontSize: 12, padding: '5px 10px', borderRadius: 8, border: '1px solid var(--border)', background: '#fff', fontWeight: 600 }}
-          >
-            {EXTENDED_CROPS.map(c => (
-              <option key={c.id} value={c.id}>{c.name}</option>
-            ))}
-          </select>
-
-          <button
-            type="button"
-            onClick={() => setShowFriendAdvice(prev => !prev)}
-            style={{ fontSize: 11, padding: '5px 10px', borderRadius: 8, border: '1px solid #16a34a', background: showFriendAdvice ? '#dcfce7' : '#ffffff', color: '#15803d', fontWeight: 700, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 5 }}
-          >
-            <Sparkles size={12} />
-            <span>{showFriendAdvice ? 'Hide Ground Talk' : '🗣️ Ground Talk (Like Friends)'}</span>
-          </button>
         </div>
       </div>
 
-      <p style={{ margin: '0 0 12px', fontSize: 12.5, color: '#475569', lineHeight: 1.4 }}>
-        {verdict.note}
+      <p style={{ margin: '10px 0 0', fontSize: 12, color: '#475569', lineHeight: 1.5 }}>
+        {aoi.naviSummary}
       </p>
 
-      {showFriendAdvice && (
-        <div style={{ background: '#f0fdf4', border: '1.5px solid #22c55e', borderRadius: 10, padding: 12, marginBottom: 14 }}>
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6, flexWrap: 'wrap', gap: 4 }}>
-            <span style={{ fontSize: 12, fontWeight: 800, color: '#15803d', display: 'flex', alignItems: 'center', gap: 6 }}>
-              <MessageCircle size={15} />
-              <span>Face-to-Face Ground Talk for {cropDef.name}</span>
-            </span>
-            <span style={{ fontSize: 10, fontWeight: 700, padding: '2px 8px', borderRadius: 12, background: groundTalk.interp.rating === 'Great' ? '#bbf7d0' : '#fef08a', color: groundTalk.interp.rating === 'Great' ? '#14532d' : '#854d0e' }}>
-              Condition: {groundTalk.interp.rating}
-            </span>
-          </div>
-          <p style={{ margin: '0 0 6px', fontSize: 12, color: '#166534', lineHeight: 1.4 }}>
-            <b>What the satellite is seeing:</b> {groundTalk.talk.friendConcept}
-          </p>
-          <p style={{ margin: '0 0 6px', fontSize: 12, color: '#14532d', lineHeight: 1.4 }}>
-            <b>Your crop reading right now:</b> {groundTalk.interp.summary}
-          </p>
-          <div style={{ background: '#ffffff', borderRadius: 6, padding: '8px 10px', border: '1px solid #86efac', fontSize: 11.5, color: '#15803d' }}>
-            <b>👉 What you should do on the ground:</b> {groundTalk.interp.groundAction}
+      {showRef && (
+        <div
+          className="modal-overlay"
+          onClick={() => setShowRef(false)}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Area of Interest Condition Reference"
+          style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 1100,
+            background: 'rgba(15, 23, 42, 0.55)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: 16,
+          }}
+        >
+          <div
+            className="modal-card-white"
+            onClick={e => e.stopPropagation()}
+            style={{
+              background: '#ffffff',
+              color: '#0f172a',
+              border: '1px solid #cbd5e1',
+              borderRadius: 14,
+              padding: 20,
+              maxWidth: 480,
+              width: '100%',
+              position: 'relative',
+              boxShadow: '0 20px 50px rgba(15, 23, 42, 0.25)',
+            }}
+          >
+            <button
+              type="button"
+              onClick={() => setShowRef(false)}
+              aria-label="Close reference"
+              style={{
+                position: 'absolute',
+                top: 12,
+                right: 12,
+                width: 32,
+                height: 32,
+                borderRadius: 8,
+                border: '1px solid #cbd5e1',
+                background: '#f8fafc',
+                color: '#0f172a',
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                cursor: 'pointer',
+              }}
+            >
+              <X size={16} />
+            </button>
+            <h3 style={{ margin: '0 36px 12px 0', fontSize: 16, fontWeight: 800, color: '#0f172a' }}>
+              AOI Condition · Reference &amp; Verification
+            </h3>
+            <div style={{ display: 'grid', gap: 10, fontSize: 13, color: '#334155', lineHeight: 1.5 }}>
+              <div>
+                <b style={{ color: '#0f172a' }}>Dataset Source:</b>{' '}
+                {aoi.references[0]?.dataset || 'ESA Sentinel-2 L2A (Microsoft Planetary Computer STAC)'}
+              </div>
+              <div>
+                <b style={{ color: '#0f172a' }}>Capture Date:</b> {captureDate}
+                {typeof cloudPct === 'number' && Number.isFinite(cloudPct) ? ` · Cloud cover: ${cloudPct.toFixed(1)}%` : ''}
+              </div>
+              <div>
+                <b style={{ color: '#0f172a' }}>Formula:</b>{' '}
+                <code>NDVI = (B08 − B04) / (B08 + B04)</code> ·{' '}
+                <code>Score = clamp(round(((NDVI + 0.10) / 0.95) × 100), 0, 100)</code>
+              </div>
+              <div style={{ fontSize: 12, color: '#475569' }}>
+                Satellites show optical greenness differences across AOI pixels, not confirmed yield, nutrient deficiency, or lab soil test results. Confirm anomalies on site.
+              </div>
+            </div>
           </div>
         </div>
       )}
-
-
-      <p style={{ margin: '8px 2px 0', color: 'var(--muted)', fontSize: 10, lineHeight: 1.5 }}>NDVI is an image score, not a percentage, yield, or lab measurement. Crop variety, planting date, and local conditions can shift these guide values; check the field before acting.</p>
     </div>
   )
 }

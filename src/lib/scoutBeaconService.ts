@@ -44,7 +44,7 @@ const safeStorage = {
       if (typeof window !== 'undefined' && window.localStorage) {
         return window.localStorage.getItem(key);
       }
-    } catch {}
+    } catch { }
     return memStore.get(key) || null;
   },
   setItem: (key: string, val: string): void => {
@@ -52,7 +52,7 @@ const safeStorage = {
       if (typeof window !== 'undefined' && window.localStorage) {
         window.localStorage.setItem(key, val);
       }
-    } catch {}
+    } catch { }
     memStore.set(key, val);
   },
 };
@@ -63,6 +63,7 @@ const SCOUT_API_FALLBACK_ORIGINS = (() => {
   if (host === 'localhost' || host === '127.0.0.1' || host.endsWith('.vercel.app')) {
     return [''];
   }
+  // Static hosts (GitHub Pages / sevagis.dpdns.org / Capacitor WebView) try same-origin first, then Vercel CORS relay.
   return ['', 'https://seva-gis.vercel.app'];
 })();
 
@@ -87,6 +88,7 @@ export async function createRemoteScoutSession(
     data: null,
   };
 
+  // 1. Try same-origin then Vercel relay endpoint
   for (const base of SCOUT_API_FALLBACK_ORIGINS) {
     try {
       const res = await fetch(`${base}/api/scout-beacon/create`, {
@@ -108,10 +110,11 @@ export async function createRemoteScoutSession(
         }
       }
     } catch {
-      // Try next origin or fall back
+      // Try next origin or fall back to local storage
     }
   }
 
+  // Fallback: store locally
   safeStorage.setItem(`seva_scout_${sessionId}`, JSON.stringify(initialRecord));
   const origin = typeof window !== 'undefined' ? window.location.origin : 'https://sevagis.dpdns.org';
   return {
@@ -125,6 +128,7 @@ export async function createRemoteScoutSession(
  * Checks the status of a scout session (polling or single-shot).
  */
 export async function checkScoutBeaconStatus(sessionId: string): Promise<ScoutSessionRecord | null> {
+  // 1. Try same-origin then Vercel relay endpoint
   for (const base of SCOUT_API_FALLBACK_ORIGINS) {
     try {
       const res = await fetch(`${base}/api/scout-beacon/status?sessionId=${encodeURIComponent(sessionId)}`, {
@@ -139,7 +143,7 @@ export async function checkScoutBeaconStatus(sessionId: string): Promise<ScoutSe
         }
       }
     } catch {
-      // Try next origin or local fallback
+      // Try next origin or check local fallback
     }
   }
 
@@ -147,7 +151,7 @@ export async function checkScoutBeaconStatus(sessionId: string): Promise<ScoutSe
   if (raw) {
     try {
       return JSON.parse(raw);
-    } catch {}
+    } catch { }
   }
   return null;
 }
@@ -171,27 +175,29 @@ export async function submitGroundBeaconPayload(
     }
   }
 
-  // 1. Try server endpoint
-  try {
-    const res = await fetch('/api/scout-beacon/submit', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-      signal: AbortSignal.timeout(6000),
-    });
-    if (res.ok) {
-      const serverData = await res.json();
-      if (serverData.success) {
-        safeStorage.setItem(`seva_scout_${payload.sessionId}`, JSON.stringify(serverData.session));
-        // Trigger storage event for same-browser testing
-        if (typeof window !== 'undefined') {
-          window.dispatchEvent(new CustomEvent('seva_beacon_received', { detail: serverData.session }));
+  // 1. Try same-origin then fallback relay endpoints
+  for (const base of SCOUT_API_FALLBACK_ORIGINS) {
+    try {
+      const res = await fetch(`${base}/api/scout-beacon/submit`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+        signal: AbortSignal.timeout(6000),
+      });
+      if (res.ok) {
+        const serverData = await res.json();
+        if (serverData.success) {
+          safeStorage.setItem(`seva_scout_${payload.sessionId}`, JSON.stringify(serverData.session));
+          // Trigger storage event for same-browser testing
+          if (typeof window !== 'undefined') {
+            window.dispatchEvent(new CustomEvent('seva_beacon_received', { detail: serverData.session }));
+          }
+          return { success: true };
         }
-        return { success: true };
       }
+    } catch {
+      // Try next origin or fall back to client storage
     }
-  } catch {
-    // Fall back to client storage
   }
 
   // Client storage fallback

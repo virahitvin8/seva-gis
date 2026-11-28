@@ -132,24 +132,50 @@ export const RemoteFieldScoutModal: React.FC<RemoteFieldScoutModalProps> = ({
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/45 backdrop-blur-sm animate-fade-in"
+      style={{
+        position: 'fixed',
+        inset: 0,
+        zIndex: 1100,
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        padding: 16,
+        background: 'rgba(15, 23, 42, 0.55)',
+      }}
       onClick={onClose}
       role="dialog"
       aria-modal="true"
       aria-label="Ask Friend on Field"
     >
       <div
-        className="bg-white border-2 border-slate-200 rounded-2xl w-full max-w-lg overflow-hidden shadow-2xl flex flex-col max-h-[90vh] text-slate-900"
+        className="modal-card-white bg-white border-2 border-slate-200 rounded-2xl w-full max-w-lg overflow-hidden shadow-2xl flex flex-col max-h-[90vh] text-slate-900"
+        style={{
+          background: '#ffffff',
+          color: '#0f172a',
+          border: '1px solid #cbd5e1',
+          borderRadius: 16,
+          width: '100%',
+          maxWidth: 520,
+          maxHeight: '90vh',
+          display: 'flex',
+          flexDirection: 'column',
+          overflow: 'hidden',
+          boxShadow: '0 24px 60px rgba(15, 23, 42, 0.28)',
+        }}
         onClick={(e) => e.stopPropagation()}
       >
         {/* Modal Header */}
-        <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between bg-slate-50">
+        <div
+          className="px-5 py-4 border-b border-slate-200 flex items-center justify-between bg-slate-50"
+          style={{ background: '#f8fafc', color: '#0f172a', borderBottom: '1px solid #e2e8f0', padding: '14px 20px', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}
+        >
           <div className="flex items-center gap-2.5">
             <div className="w-9 h-9 rounded-xl bg-emerald-50 border border-emerald-200 flex items-center justify-center text-emerald-700">
               <Radio size={18} className="animate-pulse" />
             </div>
             <div>
-              <h2 className="font-bold text-sm text-slate-900 m-0">Ask Friend on Field (Scout Link)</h2>
-              <p className="text-[11px] text-slate-600 m-0">Receive live field GPS &amp; photo from someone on site</p>
+              <h2 className="font-bold text-sm text-slate-900 m-0" style={{ color: '#0f172a' }}>Ask Friend on Field (Scout Link)</h2>
+              <p className="text-[11px] text-slate-600 m-0" style={{ color: '#475569' }}>Receive live field GPS &amp; photo from someone on site</p>
             </div>
           </div>
           <button
@@ -157,6 +183,7 @@ export const RemoteFieldScoutModal: React.FC<RemoteFieldScoutModalProps> = ({
             onClick={onClose}
             aria-label="Close modal"
             className="p-2 rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-200/70 transition cursor-pointer"
+            style={{ background: '#f1f5f9', color: '#0f172a', border: '1px solid #cbd5e1', borderRadius: 8, width: 32, height: 32, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}
           >
             <X size={18} />
           </button>

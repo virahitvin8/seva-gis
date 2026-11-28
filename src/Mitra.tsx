@@ -1,146 +1,159 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import type React from 'react'
 import { ChevronLeft, ChevronRight, X } from 'lucide-react'
 import { mitraDp } from './assets/brand'
 
-type Step = {
+export type TourStep = {
   sel: string
   title: string
   body: string
   action?: () => void
-  mode?: 'lite' | 'pro'
+  mode: 'lite' | 'pro'
 }
 
-function scrollAndReveal(id: string | null, sel?: string) {
-  window.dispatchEvent(new CustomEvent('seva-tour-reveal', { detail: id || sel || '*' }))
-  const el = (id ? document.getElementById(id) : null) || (sel ? document.querySelector(sel) : null)
-  el?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+function revealAndScroll(sel?: string) {
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('seva-tour-reveal', { detail: sel || '*' }))
+  }
+  if (!sel || typeof document === 'undefined') return
+  const selectors = sel.split(',').map(s => s.trim()).filter(Boolean)
+  for (const s of selectors) {
+    const el = document.querySelector<HTMLElement>(s)
+    if (el && typeof el.scrollIntoView === 'function') {
+      try {
+        el.scrollIntoView({ behavior: 'smooth', block: 'center' })
+      } catch {
+        el.scrollIntoView()
+      }
+      break
+    }
+  }
 }
 
-const ALL_STEPS: Step[] = [
+export const ALL_STEPS: TourStep[] = [
   // Lite / Mobile App Steps
   {
     mode: 'lite',
     sel: '[data-tour="lite-menu"]',
     title: 'Field Menu (Three Lines)',
     body: 'Open the three-line menu anytime to pick your farm, mark field boundaries with GPS, plan water or borewells, and create reports.',
-    action: () => window.scrollTo({ top: 0, behavior: 'smooth' }),
+    action: () => { try { window.scrollTo({ top: 0, behavior: 'smooth' }) } catch {} },
   },
   {
     mode: 'lite',
     sel: '[data-tour="lite-aoi-banner"]',
     title: 'Selected Field & Health Score',
     body: "See today's weather, overall plant vigor out of 100, and NAVI's plain-language tip for this exact area of interest.",
-    action: () => scrollAndReveal(null, '[data-tour="lite-aoi-banner"]'),
+    action: () => revealAndScroll('[data-tour="lite-aoi-banner"]'),
   },
   {
     mode: 'lite',
     sel: '[data-tour="lite-map"]',
     title: 'Map & Layer Checkboxes',
     body: 'Switch tick boxes on or off for Plant Health, Water & Moisture, Land Cover, Soil, and Slope. Record walking GPS corners or pins live.',
-    action: () => scrollAndReveal(null, '[data-tour="lite-map"]'),
+    action: () => revealAndScroll('[data-tour="lite-map"]'),
   },
   {
     mode: 'lite',
     sel: '[data-tour="lite-metrics"]',
     title: 'Tap (i) to Check Data Sources',
     body: 'Every number shows its exact satellite capture date, formula, and open data source when you tap the (i) info button.',
-    action: () => scrollAndReveal(null, '[data-tour="lite-metrics"]'),
+    action: () => revealAndScroll('[data-tour="lite-metrics"]'),
   },
   {
     mode: 'lite',
     sel: '[data-tour="lite-report-btn"]',
     title: 'Simplified Field Report',
     body: 'Generate a clean visual summary with your area map, waypoints, time-lapse comparison, and share via Email, WhatsApp, or SMS.',
-    action: () => scrollAndReveal(null, '[data-tour="lite-report-btn"]'),
+    action: () => revealAndScroll('[data-tour="lite-report-btn"]'),
   },
   {
     mode: 'lite',
     sel: '[data-tour="lite-signout"], .profile .logout, .profile',
     title: 'Language & Safe Sign Out',
     body: 'Switch between English, Hindi, or Telugu anytime, or sign out securely. Your fields remain stored privately on this device.',
-    action: () => scrollAndReveal(null, '[data-tour="lite-signout"], .profile'),
+    action: () => revealAndScroll('[data-tour="lite-signout"], .profile'),
   },
 
-  // Pro / Full Website Steps
+  // Pro / Website Advanced Workbench Steps (strictly unique data-tour-id targets)
   {
     mode: 'pro',
-    sel: '.sidebar nav, .topbar .breadcrumb',
+    sel: '[data-tour-id="pro-nav"], .topbar .breadcrumb',
     title: 'Your menu & workspace',
-    body: 'Overview takes you to the top, My farms to your field boundaries, Crop journal to your seasonal logs, Alerts to stressed parcels, and Reports to printable dossiers.',
-    action: () => { window.scrollTo({ top: 0, behavior: 'smooth' }) },
+    body: 'Overview takes you to the top, My farms to your field boundaries, Crop journal to your seasonal logs, Alerts to stressed parcels, and Reports to printable summaries.',
+    action: () => { try { window.scrollTo({ top: 0, behavior: 'smooth' }) } catch {} },
   },
   {
     mode: 'pro',
-    sel: '.page-heading .primary, .page-heading button',
+    sel: '[data-tour-id="pro-add-area"]',
     title: 'Add a field boundary',
-    body: 'Draw an area of interest on the satellite basemap, walk its boundary with mobile GPS, enter coordinates, or upload GeoJSON, KML, GPX, WKT, or ESRI Shapefiles.',
-    action: () => { window.scrollTo({ top: 0, behavior: 'smooth' }) },
+    body: 'Draw an area of interest on the satellite basemap, walk its boundary with mobile GPS, enter coordinates, or upload GeoJSON, KML, GPX, WKT, or Shapefiles.',
+    action: () => revealAndScroll('[data-tour-id="pro-add-area"]'),
   },
   {
     mode: 'pro',
-    sel: '.map-card',
-    title: 'The live map & field GPS',
-    body: 'Explore 10 m Sentinel-2 imagery with Handy GPS pins, boundary walking tools, layer ticks, and precision distance measurement.',
-    action: () => scrollAndReveal(null, '.map-card'),
+    sel: '[data-tour-id="pro-map"]',
+    title: 'The live satellite map',
+    body: 'Explore 10 m Sentinel-2 imagery with layer ticks, boundary editing, and precision terrain overlays.',
+    action: () => revealAndScroll('[data-tour-id="pro-map"]'),
   },
   {
     mode: 'pro',
-    sel: '.intelligence-grid',
-    title: 'Field intelligence & spectral metrics',
-    body: 'Live Sentinel-2 BOA metrics: plant vigor score, moisture status, rainfall outlook, and Copernicus DEM surface slope.',
-    action: () => scrollAndReveal(null, '.intelligence-grid'),
+    sel: '[data-tour-id="pro-handy-gps"]',
+    title: 'Handy GPS field walking',
+    body: 'Walk along field boundaries or drop corner waypoints live right beneath the map and save the measured outline straight to your farm list.',
+    action: () => revealAndScroll('[data-tour-id="pro-handy-gps"]'),
   },
   {
     mode: 'pro',
-    sel: '#section-agro-water',
-    title: 'Agro & water planning panels',
-    body: 'Water volume needed, daily crop demand, soil texture, drainage flow, borewells, and pipeline layout for the selected field.',
-    action: () => scrollAndReveal('section-agro-water'),
+    sel: '[data-tour-id="pro-intelligence"]',
+    title: 'AOI Condition & Spectral Cards',
+    body: 'Live Sentinel-2 Area of Interest Condition (/100 score + NDVI), moisture signals, weather rainfall outlook, and reference citations.',
+    action: () => revealAndScroll('[data-tour-id="pro-intelligence"]'),
   },
   {
     mode: 'pro',
-    sel: '#section-intelligence-lab',
-    title: 'Analysis lab',
+    sel: '[data-tour-id="pro-water-plan"]',
+    title: 'Water Plan',
+    body: 'Check Water available (mm), Estimated Volume (m³/L), and Estimated Water Required per Day powered by Open-Meteo and SoilGrids.',
+    action: () => revealAndScroll('[data-tour-id="pro-water-plan"]'),
+  },
+  {
+    mode: 'pro',
+    sel: '[data-tour-id="pro-analysis-lab"]',
+    title: 'Satellite Analysis Lab',
     body: 'Inspect true-colour imagery, land cover, spectral indices, seasonal change, and map-based explanations for the selected area.',
     action: () => {
-      window.dispatchEvent(new CustomEvent('seva-set-lab-tab', { detail: 'map' }))
-      scrollAndReveal('section-intelligence-lab')
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('seva-set-lab-tab', { detail: 'map' }))
+      }
+      revealAndScroll('[data-tour-id="pro-analysis-lab"]')
     },
   },
   {
     mode: 'pro',
-    sel: '.ge-wrap, #section-intelligence-lab',
-    title: 'GeoAI studio',
-    body: 'Explore land-cover grouping, management zones, spectral patterns, and GeoAI-assisted interpretation for the selected area.',
-    action: () => {
-      window.dispatchEvent(new CustomEvent('seva-set-lab-tab', { detail: 'ai' }))
-      scrollAndReveal('section-intelligence-lab', '.ge-wrap')
-    },
+    sel: '[data-tour-id="pro-export-dispatch"]',
+    title: 'Farmer Advisory Dispatch',
+    body: 'Share field alerts and summaries directly via WhatsApp, native SMS / OpenSMS, or Direct Mail dispatch.',
+    action: () => revealAndScroll('[data-tour-id="pro-export-dispatch"]'),
   },
   {
     mode: 'pro',
-    sel: '#section-measurement-tools',
-    title: 'Precision tools',
-    body: 'Use measurement, buffers, layer tools, and field SMS/WhatsApp/Email dispatch for the selected area.',
-    action: () => scrollAndReveal('section-measurement-tools'),
-  },
-  {
-    mode: 'pro',
-    sel: '#create-report-button',
+    sel: '[data-tour-id="pro-report-btn"]',
     title: 'Field reports & sharing',
-    body: 'Generate reports in English, Hindi, or Telugu with waypoints, parameter maps, time-lapse comparisons, and direct mail or WhatsApp sharing.',
-    action: () => scrollAndReveal('create-report-button', '.intelligence-heading button'),
+    body: 'Generate structured reports in English, Hindi, or Telugu with boundary maps, waypoints, and comparisons.',
+    action: () => revealAndScroll('[data-tour-id="pro-report-btn"]'),
   },
   {
     mode: 'pro',
-    sel: '.profile .logout, .profile',
-    title: 'Privacy & signing out',
-    body: 'Sign out securely whenever you are done. Your farm boundaries and local settings stay safely saved on this device.',
-    action: () => scrollAndReveal(null, '.profile .logout, .profile'),
+    sel: '[data-tour-id="pro-navi-guide"], [data-tour-id="pro-signout"]',
+    title: 'NAVI Guide & Signing Out',
+    body: 'Reopen this NAVI Field Guide anytime from the bottom menu beside Sign out. Your boundaries stay saved privately on your device.',
+    action: () => revealAndScroll('[data-tour-id="pro-navi-guide"], [data-tour-id="pro-signout"]'),
   },
 ]
 
-function resolveActiveSteps(): Step[] {
+export function resolveActiveSteps(): TourStep[] {
   if (typeof document !== 'undefined' && document.getElementById('lite-shell-root')) {
     return ALL_STEPS.filter(s => s.mode === 'lite')
   }
@@ -149,42 +162,89 @@ function resolveActiveSteps(): Step[] {
 
 type Rect = { x: number; y: number; w: number; h: number }
 
-function useTarget(step: Step | undefined, stepIdx: number) {
+function findVisibleTarget(sel: string): HTMLElement | null {
+  if (typeof document === 'undefined' || !sel) return null
+  const selectors = sel.split(',').map(s => s.trim()).filter(Boolean)
+  for (const s of selectors) {
+    const found = document.querySelector<HTMLElement>(s)
+    if (!found) continue
+    const r = found.getBoundingClientRect()
+    if ((found.offsetWidth > 0 && found.offsetHeight > 0) || (r.width > 0 && r.height > 0)) {
+      return found
+    }
+  }
+  return null
+}
+
+function useTarget(step: TourStep | undefined, stepIdx: number) {
   const sel = step?.sel ?? null
   const [rect, setRect] = useState<Rect | null>(null)
+  const scrollAttemptsRef = useRef<number>(0)
 
-  const measure = useCallback(() => {
-    if (!sel) return setRect(null)
-    const selectors = sel.split(',').map(s => s.trim())
-    let el: HTMLElement | null = null
-    for (const s of selectors) {
-      const found = document.querySelector<HTMLElement>(s)
-      if (found && found.offsetWidth > 0 && found.offsetHeight > 0) {
-        el = found
-        break
-      }
+  const measure = useCallback((canScroll = false) => {
+    if (!sel) {
+      setRect(null)
+      return false
     }
-    if (!el) return setRect(null)
-    const r = el.getBoundingClientRect()
-    if (r.width === 0 || r.height === 0) return setRect(null)
+    const el = findVisibleTarget(sel)
+    if (!el) {
+      setRect(null)
+      return false
+    }
+    const vh = typeof window !== 'undefined' ? window.innerHeight : 768
+    let r = el.getBoundingClientRect()
+    const isOffscreen = !(r.top <= 48 && r.bottom >= vh - 48) && (r.bottom < 48 || r.top > vh - 48)
+    if (canScroll && (scrollAttemptsRef.current === 0 || (isOffscreen && scrollAttemptsRef.current < 4))) {
+      scrollAttemptsRef.current += 1
+      if (typeof el.scrollIntoView === 'function') {
+        try {
+          el.scrollIntoView({ behavior: 'smooth', block: 'center' })
+        } catch {
+          el.scrollIntoView()
+        }
+      }
+      r = el.getBoundingClientRect()
+    }
+    if (r.width === 0 || r.height === 0) {
+      setRect(null)
+      return false
+    }
     setRect({ x: r.left, y: r.top, w: r.width, h: r.height })
+    return true
   }, [sel])
 
   useLayoutEffect(() => {
     if (!sel || !step) return
+    scrollAttemptsRef.current = 0
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('seva-tour-reveal', { detail: sel }))
+    }
     if (step.action) step.action()
 
-    measure()
-    const timers = [60, 180, 380, 680].map(ms => setTimeout(measure, ms))
+    measure(true)
+    const timers = [80, 200, 420, 750, 1100].map(ms => setTimeout(() => measure(true), ms))
 
-    const onScrollOrResize = () => measure()
-    window.addEventListener('resize', onScrollOrResize, { passive: true })
-    window.addEventListener('scroll', onScrollOrResize, { passive: true, capture: true })
+    let observer: MutationObserver | null = null
+    if (typeof MutationObserver !== 'undefined' && typeof document !== 'undefined' && document.body) {
+      observer = new MutationObserver(() => {
+        measure(scrollAttemptsRef.current === 0)
+      })
+      observer.observe(document.body, { childList: true, subtree: true })
+    }
+
+    const onScrollOrResize = () => measure(false)
+    if (typeof window !== 'undefined') {
+      window.addEventListener('resize', onScrollOrResize, { passive: true })
+      window.addEventListener('scroll', onScrollOrResize, { passive: true, capture: true })
+    }
 
     return () => {
       timers.forEach(clearTimeout)
-      window.removeEventListener('resize', onScrollOrResize)
-      window.removeEventListener('scroll', onScrollOrResize, true)
+      observer?.disconnect()
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('resize', onScrollOrResize)
+        window.removeEventListener('scroll', onScrollOrResize, true)
+      }
     }
   }, [sel, step, stepIdx, measure])
 
@@ -196,7 +256,7 @@ export function MitraAvatar({ size = 38 }: { size?: number }) {
 }
 
 function Tour({ onClose }: { onClose: () => void }) {
-  const [steps] = useState<Step[]>(resolveActiveSteps)
+  const [steps] = useState<TourStep[]>(resolveActiveSteps)
   const [i, setI] = useState(0)
   const step = steps[i] || steps[0]
   const rect = useTarget(step, i)
@@ -209,17 +269,24 @@ function Tour({ onClose }: { onClose: () => void }) {
     onClose()
   }, [onClose])
 
-  const next = useCallback(() => {
-    if (i >= steps.length - 1) {
+  const next = useCallback((e?: React.MouseEvent) => {
+    if (e) {
+      e.preventDefault()
+      e.stopPropagation()
+    }
+    if (!steps.length || i >= steps.length - 1) {
       finishAndPersist()
     } else {
-      setI(v => v + 1)
+      setI(v => Math.min(steps.length - 1, v + 1))
     }
   }, [i, steps.length, finishAndPersist])
 
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') finishAndPersist()
+      if (e.key === 'Escape') {
+        e.preventDefault()
+        finishAndPersist()
+      }
       if (e.key === 'ArrowRight') next()
       if (e.key === 'ArrowLeft') setI(v => Math.max(0, v - 1))
     }
@@ -231,29 +298,33 @@ function Tour({ onClose }: { onClose: () => void }) {
   const [ph, setPh] = useState(220)
 
   useLayoutEffect(() => {
-    if (pop.current) setPh(pop.current.offsetHeight)
+    if (pop.current) setPh(pop.current.offsetHeight || 220)
   }, [i, rect])
 
+  if (!step) return null
+
+  const vw = typeof window !== 'undefined' ? window.innerWidth : 1024
+  const vh = typeof window !== 'undefined' ? window.innerHeight : 768
   const pad = 10
-  const W = Math.min(360, innerWidth - 28)
-  let left = innerWidth / 2 - W / 2
-  let top = innerHeight / 2 - 110
+  const W = Math.min(360, Math.max(260, vw - 28))
+  let left = vw / 2 - W / 2
+  let top = vh / 2 - 110
 
   if (rect) {
     const isSidebar = rect.x < 340 && (rect.x + rect.w) < 420
-    if (isSidebar && rect.x + rect.w + pad + 16 + W < innerWidth) {
+    if (isSidebar && rect.x + rect.w + pad + 16 + W < vw) {
       left = rect.x + rect.w + pad + 16
-      top = Math.max(14, Math.min(innerHeight - ph - 14, rect.y + 10))
+      top = Math.max(14, Math.min(vh - ph - 14, rect.y + 10))
     } else {
-      left = Math.min(Math.max(14, rect.x + rect.w / 2 - W / 2), innerWidth - W - 14)
+      left = Math.min(Math.max(14, rect.x + rect.w / 2 - W / 2), vw - W - 14)
       const below = rect.y + rect.h + pad + 14
       const above = rect.y - pad - 14 - ph
-      if (below + ph < innerHeight - 14) {
+      if (below + ph < vh - 14) {
         top = below
       } else if (above > 14) {
         top = above
       } else {
-        top = Math.max(14, Math.min(innerHeight - ph - 14, rect.y + rect.h - ph - 14))
+        top = Math.max(14, Math.min(vh - ph - 14, vh / 2 - ph / 2))
       }
     }
   }
@@ -274,53 +345,84 @@ function Tour({ onClose }: { onClose: () => void }) {
     next()
   }
 
-  return <div className="mi-tour" role="dialog" aria-label="SEVA.GIS quick tour">
-    {rect ? <div className="mi-spot" style={{ left: rect.x - pad, top: rect.y - pad, width: rect.w + pad * 2, height: rect.h + pad * 2 }} /> : <div className="mi-dim" />}
-    <div className="mi-pop" ref={pop} style={{ left, top, width: W }}>
-      <header><MitraAvatar size={30} /><b>NAVI</b><span>{i + 1} of {steps.length}</span><button type="button" aria-label="Close tour" onClick={handleSkipAll}><X size={15} /></button></header>
-      <h4>{step.title}</h4><p>{step.body}</p>
-      <div className="mi-dots">{steps.map((_, k) => <button type="button" key={k} aria-label={`Step ${k + 1}`} className={k === i ? 'on' : ''} onClick={() => setI(k)} />)}</div>
-      <footer style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginTop: 10 }}>
-        <button
-          type="button"
-          className="mi-ghost"
-          style={{ background: '#f1f5f9', border: '1.5px solid #cbd5e1', color: '#334155', fontWeight: 700, padding: '7px 12px', borderRadius: 8 }}
-          onClick={handleSkipAll}
-        >
-          Skip all
-        </button>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-          <button
-            type="button"
-            className="mi-ghost"
-            style={{ padding: '7px 10px', borderRadius: 8 }}
-            onClick={handleSkipStep}
-          >
-            Skip step
+  return (
+    <div className="mi-tour" role="dialog" aria-modal="true" aria-label="SEVA.GIS quick tour">
+      {rect ? (
+        <div
+          className="mi-spot"
+          style={{
+            left: Math.max(4, rect.x - pad),
+            top: Math.max(4, rect.y - pad),
+            width: Math.max(24, rect.w + pad * 2),
+            height: Math.max(24, rect.h + pad * 2),
+          }}
+        />
+      ) : (
+        <div className="mi-dim" />
+      )}
+      <div
+        className="mi-pop modal-card-white"
+        ref={pop}
+        style={{ left, top, width: W, background: '#ffffff', color: '#0f172a' }}
+        onClick={e => e.stopPropagation()}
+      >
+        <header>
+          <MitraAvatar size={30} />
+          <b>NAVI</b>
+          <span>{i + 1} of {steps.length}</span>
+          <button type="button" aria-label="Close tour" onClick={handleSkipAll}>
+            <X size={15} />
           </button>
-          <button
-            type="button"
-            className="mi-ghost"
-            disabled={i === 0}
-            onClick={() => setI(i - 1)}
-            aria-label="Back"
-            style={{ padding: '7px 8px', borderRadius: 8 }}
-          >
-            <ChevronLeft size={16} />
-          </button>
-          <button
-            type="button"
-            className="mi-go"
-            onClick={next}
-            style={{ background: '#10b981', borderColor: '#10b981', color: '#fff', fontWeight: 700, padding: '7px 14px', borderRadius: 8 }}
-          >
-            {i === steps.length - 1 ? 'Finish' : 'Next'}
-            <ChevronRight size={15} />
-          </button>
+        </header>
+        <h4>{step.title}</h4>
+        <p>{step.body}</p>
+        <div className="mi-dots">
+          {steps.map((_, k) => (
+            <button type="button" key={k} aria-label={`Step ${k + 1}`} className={k === i ? 'on' : ''} onClick={() => setI(k)} />
+          ))}
         </div>
-      </footer>
+        <footer style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginTop: 10 }}>
+          <button
+            type="button"
+            className="mi-ghost"
+            style={{ background: '#f1f5f9', border: '1.5px solid #cbd5e1', color: '#334155', fontWeight: 700, padding: '7px 12px', borderRadius: 8 }}
+            onClick={handleSkipAll}
+          >
+            Skip all
+          </button>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            <button
+              type="button"
+              className="mi-ghost"
+              style={{ padding: '7px 10px', borderRadius: 8 }}
+              onClick={handleSkipStep}
+            >
+              Skip step
+            </button>
+            <button
+              type="button"
+              className="mi-ghost"
+              disabled={i === 0}
+              onClick={() => setI(v => Math.max(0, v - 1))}
+              aria-label="Back"
+              style={{ padding: '7px 8px', borderRadius: 8 }}
+            >
+              <ChevronLeft size={16} />
+            </button>
+            <button
+              type="button"
+              className="mi-go"
+              onClick={next}
+              style={{ background: '#10b981', borderColor: '#10b981', color: '#fff', fontWeight: 700, padding: '7px 14px', borderRadius: 8 }}
+            >
+              {i >= steps.length - 1 ? 'Finish' : 'Next'}
+              <ChevronRight size={15} />
+            </button>
+          </div>
+        </footer>
+      </div>
     </div>
-  </div>
+  )
 }
 
 export function MitraGuide({ name, guest }: { name: string; guest: boolean }) {
@@ -332,7 +434,11 @@ export function MitraGuide({ name, guest }: { name: string; guest: boolean }) {
     return 'ask'
   })
 
-  const handleSkip = () => {
+  const handleSkip = (e?: React.MouseEvent) => {
+    if (e) {
+      e.preventDefault()
+      e.stopPropagation()
+    }
     try {
       localStorage.setItem('seva-mitra-choice', 'done')
       sessionStorage.setItem('seva-mitra-choice', 'done')
@@ -340,7 +446,11 @@ export function MitraGuide({ name, guest }: { name: string; guest: boolean }) {
     setState('off')
   }
 
-  const handleTour = () => {
+  const handleTour = (e?: React.MouseEvent) => {
+    if (e) {
+      e.preventDefault()
+      e.stopPropagation()
+    }
     try {
       localStorage.setItem('seva-mitra-choice', 'done')
       sessionStorage.setItem('seva-mitra-choice', 'done')
@@ -348,27 +458,41 @@ export function MitraGuide({ name, guest }: { name: string; guest: boolean }) {
     setState('tour')
   }
 
-  const handleCloseTour = () => {
+  const handleCloseTour = useCallback(() => {
     try {
       localStorage.setItem('seva-mitra-choice', 'done')
       sessionStorage.setItem('seva-mitra-choice', 'done')
     } catch {}
-    window.scrollTo({ top: 0, behavior: 'smooth' })
+    try { window.scrollTo({ top: 0, behavior: 'smooth' }) } catch {}
     setState('off')
-  }
+  }, [])
 
   useEffect(() => {
     const open = () => setState('tour')
-    addEventListener('seva-tour', open)
-    return () => removeEventListener('seva-tour', open)
+    const close = () => setState('off')
+    window.addEventListener('seva-tour', open)
+    window.addEventListener('seva-tour-close', close)
+    return () => {
+      window.removeEventListener('seva-tour', open)
+      window.removeEventListener('seva-tour-close', close)
+    }
   }, [])
+
+  useEffect(() => {
+    if (state !== 'ask') return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') handleSkip()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [state])
 
   if (state === 'tour') return <Tour onClose={handleCloseTour} />
   const who = guest ? 'there' : name.split(' ')[0]
   return <>
     {state === 'ask' && (
-      <div className="mi-ask-backdrop" role="dialog" aria-modal="true" aria-label="NAVI Quick Tour">
-        <aside className="mi-ask-card">
+      <div className="mi-ask-backdrop" role="dialog" aria-modal="true" aria-label="NAVI Quick Tour" onClick={handleSkip}>
+        <aside className="mi-ask-card modal-card-white" style={{ background: '#ffffff', color: '#0f172a' }} onClick={e => e.stopPropagation()}>
           <div className="mi-ask-avatar-wrap">
             <MitraAvatar size={52} />
             <span className="mi-ask-badge">NAVI Agritech Assistant</span>
@@ -384,10 +508,10 @@ export function MitraGuide({ name, guest }: { name: string; guest: boolean }) {
               <span>🚜 Swath Robotics</span>
             </div>
             <div className="mi-ask-row">
-              <button className="mi-ask-btn-continue" onClick={handleTour}>
+              <button type="button" className="mi-ask-btn-continue" onClick={handleTour}>
                 Continue Quick Tour with NAVI →
               </button>
-              <button className="mi-ask-btn-skip" onClick={handleSkip}>
+              <button type="button" className="mi-ask-btn-skip" onClick={handleSkip}>
                 Skip all · Explore on my own
               </button>
             </div>

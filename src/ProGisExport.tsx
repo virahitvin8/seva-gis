@@ -40,6 +40,15 @@ export default function ProGisExport({ farm }: Props) {
     return `*SEVA·GIS Field Update — ${farm.name}*\nArea: ${(farm.area || 0).toFixed(2)} ha\nLocation: ${farm.lat.toFixed(5)}°, ${farm.lon.toFixed(5)}°\nVegetation (NDVI): ${ndvi}\nCanopy Moisture (NDMI): ${ndmi}\nStatus: ${farm.status || 'Observed'}\nhttps://sevagis.dpdns.org`
   }, [farm])
 
+  const mailtoFallbackUrl = useMemo(() => {
+    const cleanEmail = recipientEmail.trim()
+    const ndvi = farm.analysis?.ndvi?.mean !== undefined ? farm.analysis.ndvi.mean.toFixed(2) : 'Unavailable'
+    const ndmi = farm.analysis?.ndmi?.mean !== undefined ? farm.analysis.ndmi.mean.toFixed(2) : 'Unavailable'
+    const subject = `SEVA·GIS Field Report — ${farm.name}`
+    const body = `Field: ${farm.name}\nArea: ${(farm.area || 0).toFixed(2)} ha\nLocation: ${farm.lat.toFixed(5)}°, ${farm.lon.toFixed(5)}°\nVegetation (NDVI): ${ndvi}\nCanopy Moisture (NDMI): ${ndmi}\nStatus: ${farm.status || 'Observed'}`
+    return `mailto:${encodeURIComponent(cleanEmail)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`
+  }, [recipientEmail, farm])
+
   async function handleDirectEmailSend(e: React.FormEvent) {
     e.preventDefault()
     setMailError('')
@@ -85,7 +94,7 @@ export default function ProGisExport({ farm }: Props) {
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
           <button
             type="button"
-            onClick={() => window.open(`https://api.whatsapp.com/send?text=${encodeURIComponent(whatsappSummaryText)}`, '_blank', 'noopener,noreferrer')}
+            onClick={() => window.open(`https://wa.me/?text=${encodeURIComponent(whatsappSummaryText)}`, '_blank', 'noopener,noreferrer')}
             style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '7px 14px', borderRadius: 8, background: '#16a34a', color: '#fff', border: 'none', fontWeight: 700, fontSize: 12.5, cursor: 'pointer' }}
           >
             <Share2 size={15} /> Share to WhatsApp
@@ -135,7 +144,17 @@ export default function ProGisExport({ farm }: Props) {
         </form>
 
         {mailError && (
-          <div style={{ marginTop: 8, fontSize: 12, color: '#dc2626', fontWeight: 600 }} role="alert">{mailError}</div>
+          <div style={{ marginTop: 8, padding: 10, borderRadius: 8, background: '#fef2f2', border: '1px solid #fecaca', fontSize: 12, color: '#b91c1c', fontWeight: 600 }} role="alert">
+            <div>{mailError}</div>
+            {recipientEmail.trim() && (
+              <a
+                href={mailtoFallbackUrl}
+                style={{ display: 'inline-flex', alignItems: 'center', gap: 5, marginTop: 6, padding: '5px 10px', borderRadius: 6, background: '#ffffff', border: '1px solid #cbd5e1', color: '#0f172a', fontWeight: 600, textDecoration: 'none' }}
+              >
+                <Mail size={13} /> Open in Mail App (mailto:)
+              </a>
+            )}
+          </div>
         )}
 
         {mailResult && (

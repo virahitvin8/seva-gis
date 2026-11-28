@@ -2,7 +2,8 @@ import LogoLoader from './LogoLoader'
 import { useEffect, useState } from 'react'
 import { ChevronDown, CloudSun, Mountain, RefreshCw, Satellite, Shovel, Thermometer } from 'lucide-react'
 import SourceNote, { type SourceKey } from './SourceNote'
-import { fetchSoil, fetchWeather, ndviClass, regionalSoilFallback, regionalWeatherFallback, soilParams, soilWaterParams, weatherParams, kidFriendlyIndicator, type Param, type Soil, type Tone, type Weather } from './lib/agro'
+import { fetchSoil, fetchWeather, soilParams, soilWaterParams, weatherParams, kidFriendlyIndicator, type Param, type Soil, type Weather } from './lib/agro'
+import { useI18n } from './lib/i18n'
 import { INDICATORS } from './lib/indicators'
 import { ScaleBox, spectralIds } from './Scale'
 import { loadDem, farmBBox, farmRing, type FarmData } from './lib/seva'
@@ -19,6 +20,7 @@ function Section({
   icon: Icon,
   items,
   empty,
+  error,
   src = ['s2'],
   onRefresh,
   onCardClick,
@@ -30,10 +32,12 @@ function Section({
   icon: typeof CloudSun
   items?: Param[]
   empty: string
+  error?: string
   onRefresh?: () => void
   onCardClick?: (p: Param, category: string) => void
   essentialLimit?: number
 }) {
+  const { t } = useI18n()
   const [spinning, setSpinning] = useState(false)
   const [showMeta, setShowMeta] = useState(false)
   const [showMore, setShowMore] = useState(false)
@@ -63,7 +67,48 @@ function Section({
           <b>Data Source &amp; Resolution:</b> {src.map(s => s === 'soil' ? 'ISRIC SoilGrids 2.0 (250m global digital soil map)' : s === 'dem' ? 'Copernicus DEM GLO-30 (30m native elevation DSM)' : s === 'weather' ? 'Open-Meteo Numerical Weather Prediction grid' : 'Sentinel-2 L2A Multispectral (10m/20m)').join(' · ')}
         </div>
       )}
-      {visibleItems ? (
+      {error ? (
+        <div
+          role="alert"
+          style={{
+            background: '#ffffff',
+            color: '#0f172a',
+            border: '1px solid #fecaca',
+            borderRadius: 10,
+            padding: '12px 14px',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 12,
+            flexWrap: 'wrap',
+          }}
+        >
+          <div>
+            <strong style={{ display: 'block', fontSize: 13.5, color: '#991b1b' }}>
+              {t('common.dataUnavailable', 'Data unavailable')}
+            </strong>
+            <span style={{ fontSize: 12, color: '#334155' }}>{error}</span>
+          </div>
+          {onRefresh && (
+            <button
+              type="button"
+              onClick={handleRefresh}
+              style={{
+                padding: '6px 12px',
+                borderRadius: 8,
+                border: '1px solid #dc2626',
+                background: '#fef2f2',
+                color: '#991b1b',
+                fontWeight: 700,
+                fontSize: 12,
+                cursor: 'pointer',
+              }}
+            >
+              {t('common.retry', 'Retry')}
+            </button>
+          )}
+        </div>
+      ) : visibleItems ? (
         <>
           <div className="ag-grid">
             {visibleItems.map(p => (
@@ -109,22 +154,27 @@ function Section({
 }
 
 export default function AgroPanel({ farm }: Props) {
+  const { t } = useI18n()
   const key = `${farm.id}:${farm.lat}:${farm.lon}`
   const [weather, setWeather] = useState<Remote<Weather>>({ key: '' })
   const [soil, setSoil] = useState<Remote<Soil>>({ key: '' })
   useEffect(() => {
     let dead = false
+    setWeather({ key })
+    setSoil({ key })
     fetchWeather(farm.lat, farm.lon)
       .then(data => { if (!dead) setWeather({ key, data }) })
-      .catch(e => {
-        console.warn('Weather fetch fallback:', e)
-        if (!dead) setWeather({ key, data: regionalWeatherFallback(farm.lat, farm.lon) })
+      .catch((e: unknown) => {
+        if (!dead) setWeather({ key, error: e instanceof Error ? e.message : 'Open-Meteo weather unavailable.' })
       })
-    fetchSoil(farm.lat, farm.lon).then(data => { if (!dead) setSoil({ key, data }) }).catch(e => { if (!dead) setSoil({ key, error: e.message }) })
+    fetchSoil(farm.lat, farm.lon)
+      .then(data => { if (!dead) setSoil({ key, data }) })
+      .catch((e: unknown) => {
+        if (!dead) setSoil({ key, error: e instanceof Error ? e.message : 'ISRIC SoilGrids unavailable.' })
+      })
     return () => { dead = true }
-  }, [key])
+  }, [key, farm.lat, farm.lon])
   const w = weather.key === key ? weather : undefined, s = soil.key === key ? soil : undefined
-  const sData = s?.data || regionalSoilFallback(farm.lat, farm.lon)
   const a = farm.analysis
   const spectral: Param[] | undefined = a?.means && INDICATORS.filter(i => i.source === 'S2' && i.ramp && a.means![i.id] !== undefined).map(i => {
     const v = a.means![i.id]
@@ -152,13 +202,22 @@ export default function AgroPanel({ farm }: Props) {
     },
   ] : undefined
 
-  const refreshWeather = () => fetchWeather(farm.lat, farm.lon, true)
-    .then(data => setWeather({ key, data }))
-    .catch(e => {
-      console.warn('Weather refresh fallback:', e)
-      setWeather({ key, data: regionalWeatherFallback(farm.lat, farm.lon) })
-    })
-  const refreshSoil = () => fetchSoil(farm.lat, farm.lon, true).then(data => setSoil({ key, data })).catch(e => setSoil({ key, error: e.message }))
+  const refreshWeather = () => {
+    setWeather({ key })
+    return fetchWeather(farm.lat, farm.lon, true)
+      .then(data => setWeather({ key, data }))
+      .catch((e: unknown) => {
+        setWeather({ key, error: e instanceof Error ? e.message : 'Open-Meteo weather unavailable.' })
+      })
+  }
+  const refreshSoil = () => {
+    setSoil({ key })
+    return fetchSoil(farm.lat, farm.lon, true)
+      .then(data => setSoil({ key, data }))
+      .catch((e: unknown) => {
+        setSoil({ key, error: e instanceof Error ? e.message : 'ISRIC SoilGrids unavailable.' })
+      })
+  }
   const refreshDem = () => loadDem(farm).then(() => {})
 
   const [activeCard, setActiveCard] = useState<InsightCardData | null>(null)
@@ -270,9 +329,9 @@ export default function AgroPanel({ farm }: Props) {
     <div className="intelligence-heading"><h2>Agronomy parameters <span>Sentinel-2 · Open-Meteo · SoilGrids · Copernicus DEM · Click any box for 3D card analysis</span></h2></div>
     <div className="ag-cols">
       <Section title="Crop & spectral indices" sub={a ? `Farm mean · ${new Date(a.scene.datetime).toLocaleDateString()}` : 'waiting for scene'} icon={Satellite} items={spectral} empty="Refresh to compute vegetation, water and soil indices from Sentinel-2." onRefresh={() => { window.dispatchEvent(new CustomEvent('seva-refresh-spectral')) }} onCardClick={handleCardClick} />
-      <Section title="Weather & atmosphere" sub={w?.error ? 'Regional NWP model estimate' : 'Open-Meteo, live'} icon={CloudSun} items={w?.data && weatherParams(w.data)} empty={w?.error ? 'Loading regional weather estimate…' : 'Loading weather…'} src={['weather']} onRefresh={refreshWeather} onCardClick={handleCardClick} essentialLimit={5}/>
-      <Section title="Soil water & temperature" sub="Modelled by depth" icon={Thermometer} items={w?.data && soilWaterParams(w.data)} empty={w?.error ? 'Loading regional soil moisture estimate…' : 'Loading soil moisture…'} src={['weather', 'model']} onRefresh={refreshWeather} onCardClick={handleCardClick} essentialLimit={4}/>
-      <Section title="Soil properties" sub={s?.data ? 'SoilGrids 250 m, 0-5 cm' : 'SoilGrids regional baseline (0-5 cm)'} icon={Shovel} items={soilParams(sData)} empty="Loading soil data…" src={['soil']} onRefresh={refreshSoil} onCardClick={handleCardClick}/>
+      <Section title="Weather & atmosphere" sub={w?.error ? t('common.dataUnavailable', 'Data unavailable') : 'Open-Meteo, live'} icon={CloudSun} items={w?.data && weatherParams(w.data)} error={w?.error} empty="Loading weather…" src={['weather']} onRefresh={refreshWeather} onCardClick={handleCardClick} essentialLimit={5}/>
+      <Section title="Soil water & temperature" sub={w?.error ? t('common.dataUnavailable', 'Data unavailable') : 'Modelled by depth'} icon={Thermometer} items={w?.data && soilWaterParams(w.data)} error={w?.error} empty="Loading soil moisture…" src={['weather', 'model']} onRefresh={refreshWeather} onCardClick={handleCardClick} essentialLimit={4}/>
+      <Section title="Soil properties" sub={s?.error ? t('common.dataUnavailable', 'Data unavailable') : 'SoilGrids 250 m, 0-5 cm'} icon={Shovel} items={s?.data && soilParams(s.data)} error={s?.error} empty="Loading soil data…" src={['soil']} onRefresh={refreshSoil} onCardClick={handleCardClick}/>
       <Section title="Terrain" sub="Farm DEM statistics" icon={Mountain} items={terrain} empty="Elevation loads with the satellite analysis." src={['dem']} onRefresh={refreshDem} onCardClick={handleCardClick}/>
     </div>
     <details className="sc-guide"><summary>What to look for on your farm</summary><div className="sc-grid">{spectralIds.map(id => <ScaleBox key={id} id={id} compact/>)}</div></details>

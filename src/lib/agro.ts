@@ -56,34 +56,34 @@ export function regionalWeatherFallback(lat: number, lon: number): Weather {
 async function fetchWeather0(lat: number, lon: number): Promise<Weather> {
   const current = 'temperature_2m,relative_humidity_2m,vapour_pressure_deficit,wind_speed_10m,uv_index,cloud_cover,soil_temperature_0cm,soil_temperature_6cm,soil_temperature_18cm,soil_temperature_54cm,soil_moisture_0_to_1cm,soil_moisture_1_to_3cm,soil_moisture_3_to_9cm,soil_moisture_9_to_27cm,soil_moisture_27_to_81cm'
   const daily = 'et0_fao_evapotranspiration,precipitation_sum,temperature_2m_max,temperature_2m_min,shortwave_radiation_sum,uv_index_max'
+  const ctrl = new AbortController()
+  const timer = setTimeout(() => ctrl.abort(), 4500)
   try {
-    const ctrl = new AbortController()
-    const timer = setTimeout(() => ctrl.abort(), 4500)
     const res = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=${current}&daily=${daily}&past_days=30&forecast_days=7&timezone=auto`, {
       signal: ctrl.signal
     })
-    clearTimeout(timer)
-    if (res.ok) {
-      const d = await res.json(), c = d.current, day = d.daily
-      const t0 = 30
-      const past = (k: string, n: number) => (day[k] as number[]).slice(t0 - n, t0)
-      const next = (k: string) => (day[k] as number[]).slice(t0, t0 + 7)
-      const gdd = (mx: number[], mn: number[]) => sum(mx.map((x, i) => Math.max(0, (x + mn[i]) / 2 - 10)))
-      return {
-        time: c.time, temp: c.temperature_2m, rh: c.relative_humidity_2m, vpd: c.vapour_pressure_deficit, wind: c.wind_speed_10m, uv: c.uv_index, cloud: c.cloud_cover,
-        soilT: { d0: c.soil_temperature_0cm, d6: c.soil_temperature_6cm, d18: c.soil_temperature_18cm, d54: c.soil_temperature_54cm },
-        soilM: { d0_1: c.soil_moisture_0_to_1cm, d1_3: c.soil_moisture_1_to_3cm, d3_9: c.soil_moisture_3_to_9cm, d9_27: c.soil_moisture_9_to_27cm, d27_81: c.soil_moisture_27_to_81cm },
-        rain30: sum(past('precipitation_sum', 30)), rain7: sum(past('precipitation_sum', 7)), rainNext7: sum(next('precipitation_sum')),
-        et0Past7: sum(past('et0_fao_evapotranspiration', 7)), et0Next7: sum(next('et0_fao_evapotranspiration')),
-        gdd30: gdd(past('temperature_2m_max', 30), past('temperature_2m_min', 30)), gddNext7: gdd(next('temperature_2m_max'), next('temperature_2m_min')),
-        tmaxToday: day.temperature_2m_max[t0], tminToday: day.temperature_2m_min[t0], radToday: day.shortwave_radiation_sum[t0], uvMax: day.uv_index_max[t0],
-        tminNext7: Math.min(...next('temperature_2m_min')), tmaxNext7: Math.max(...next('temperature_2m_max')),
-      }
+    if (!res.ok) throw new Error(`Open-Meteo HTTP ${res.status}`)
+    const d = await res.json(), c = d.current, day = d.daily
+    if (!c || !day || !Array.isArray(day.precipitation_sum)) {
+      throw new Error('Malformed Open-Meteo response')
     }
-  } catch (err) {
-    console.warn('[Agro] Open-Meteo forecast fallback activated:', err)
+    const t0 = 30
+    const past = (k: string, n: number) => (day[k] as number[]).slice(t0 - n, t0)
+    const next = (k: string) => (day[k] as number[]).slice(t0, t0 + 7)
+    const gdd = (mx: number[], mn: number[]) => sum(mx.map((x, i) => Math.max(0, (x + mn[i]) / 2 - 10)))
+    return {
+      time: c.time, temp: c.temperature_2m, rh: c.relative_humidity_2m, vpd: c.vapour_pressure_deficit, wind: c.wind_speed_10m, uv: c.uv_index, cloud: c.cloud_cover,
+      soilT: { d0: c.soil_temperature_0cm, d6: c.soil_temperature_6cm, d18: c.soil_temperature_18cm, d54: c.soil_temperature_54cm },
+      soilM: { d0_1: c.soil_moisture_0_to_1cm, d1_3: c.soil_moisture_1_to_3cm, d3_9: c.soil_moisture_3_to_9cm, d9_27: c.soil_moisture_9_to_27cm, d27_81: c.soil_moisture_27_to_81cm },
+      rain30: sum(past('precipitation_sum', 30)), rain7: sum(past('precipitation_sum', 7)), rainNext7: sum(next('precipitation_sum')),
+      et0Past7: sum(past('et0_fao_evapotranspiration', 7)), et0Next7: sum(next('et0_fao_evapotranspiration')),
+      gdd30: gdd(past('temperature_2m_max', 30), past('temperature_2m_min', 30)), gddNext7: gdd(next('temperature_2m_max'), next('temperature_2m_min')),
+      tmaxToday: day.temperature_2m_max[t0], tminToday: day.temperature_2m_min[t0], radToday: day.shortwave_radiation_sum[t0], uvMax: day.uv_index_max[t0],
+      tminNext7: Math.min(...next('temperature_2m_min')), tmaxNext7: Math.max(...next('temperature_2m_max')),
+    }
+  } finally {
+    clearTimeout(timer)
   }
-  return regionalWeatherFallback(lat, lon)
 }
 
 export function regionalSoilFallback(lat: number, lon: number): Soil {
@@ -154,27 +154,25 @@ export function regionalSoilFallback(lat: number, lon: number): Soil {
 
 async function fetchSoil0(lat: number, lon: number): Promise<Soil> {
   const props = ['phh2o', 'soc', 'clay', 'sand', 'silt', 'nitrogen', 'cec', 'bdod'].map(p => `property=${p}`).join('&')
+  const ctrl = new AbortController()
+  const timer = setTimeout(() => ctrl.abort(), 3500)
   try {
-    const ctrl = new AbortController()
-    const timer = setTimeout(() => ctrl.abort(), 3500)
     const res = await fetch(`${ISRIC}?lon=${lon}&lat=${lat}&${props}&depth=0-5cm&depth=5-15cm&depth=15-30cm&value=mean`, {
       signal: ctrl.signal
     })
-    clearTimeout(timer)
-    if (res.ok) {
-      const data = await res.json(), out: Soil = {}
-      for (const l of data.properties?.layers || []) {
-        const f = l.unit_measure.d_factor || 1
-        out[l.name] = { name: l.name, unit: l.unit_measure.target_units, depths: l.depths.map((x: { values: { mean: number | null } }) => (x.values.mean === null ? NaN : x.values.mean / f)) }
-      }
-      if (out.clay && out.sand && out.phh2o && Number.isFinite(out.clay.depths[0])) {
-        return out
-      }
+    if (!res.ok) throw new Error(`SoilGrids HTTP ${res.status}`)
+    const data = await res.json(), out: Soil = {}
+    for (const l of data.properties?.layers || []) {
+      const f = l.unit_measure.d_factor || 1
+      out[l.name] = { name: l.name, unit: l.unit_measure.target_units, depths: l.depths.map((x: { values: { mean: number | null } }) => (x.values.mean === null ? NaN : x.values.mean / f)) }
     }
-  } catch {
-    // Network failure, timeout or 504 from ISRIC
+    if (out.clay && out.sand && out.phh2o && Number.isFinite(out.clay.depths[0])) {
+      return out
+    }
+    throw new Error('ISRIC SoilGrids returned incomplete soil properties')
+  } finally {
+    clearTimeout(timer)
   }
-  return regionalSoilFallback(lat, lon)
 }
 
 const cache = new Map<string, { at: number; p: Promise<unknown> }>()

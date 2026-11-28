@@ -409,6 +409,26 @@ export default function LiteShell({
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [activeRef, drawerOpen])
 
+  // Open ☰ drawer automatically when NAVI tour highlights [data-tour="lite-signout"], and close on other steps
+  useEffect(() => {
+    const onTourReveal = (e: Event) => {
+      const detail = (e as CustomEvent<string>).detail
+      const sel = typeof detail === 'string' ? detail : ''
+      if (sel.includes('lite-signout')) {
+        setDrawerOpen(true)
+      } else if (sel) {
+        setDrawerOpen(false)
+      }
+    }
+    const onTourClose = () => setDrawerOpen(false)
+    window.addEventListener('seva-tour-reveal', onTourReveal)
+    window.addEventListener('seva-tour-close', onTourClose)
+    return () => {
+      window.removeEventListener('seva-tour-reveal', onTourReveal)
+      window.removeEventListener('seva-tour-close', onTourClose)
+    }
+  }, [])
+
   // Ensure clipped AOI mask is active whenever a farm is displayed in Lite Mode
   useEffect(() => {
     if (!farm) return

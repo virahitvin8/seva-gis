@@ -12,8 +12,8 @@ const JOURNEY_STEPS = [
   {
     step: '2',
     icon: Layers,
-    title: 'Select Analysis Intent & Acquire Scenes',
-    desc: 'Choose your analytical goal (agriculture, water, terrain, land cover). Stream Sentinel-2 L2A BOA reflectance and Copernicus GLO-30 DEM with automated cloud-mask validation.'
+    title: 'Stream Satellite & Terrain Scenes',
+    desc: 'Stream Sentinel-2 L2A BOA reflectance and Copernicus GLO-30 DEM directly for your perimeter with automated cloud-mask validation.'
   },
   {
     step: '3',

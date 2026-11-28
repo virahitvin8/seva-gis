@@ -201,7 +201,32 @@ const fmt = (id: string, v: number) => { const ind = byId(id); return `${v.toFix
  */
 const MAP_BACKDROP = '#e9eeea'
 
-export default function IndicatorMap({ farm, loading, panelTarget, sceneOpts }: { farm: MapFarm; loading: boolean; panelTarget: HTMLDivElement | null; sceneOpts?: SceneOpts }) {
+const VIRTUAL_LITE_LAYERS = new Set(['soil', 'weather', 'timelapse'])
+
+function escapeHtml(raw: string): string {
+  return String(raw)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;')
+}
+
+export default function IndicatorMap({
+  farm,
+  loading,
+  panelTarget,
+  sceneOpts,
+  defaultAoiClipped = false,
+  liteMode = false,
+}: {
+  farm: MapFarm
+  loading: boolean
+  panelTarget: HTMLDivElement | null
+  sceneOpts?: SceneOpts
+  defaultAoiClipped?: boolean
+  liteMode?: boolean
+}) {
   const { t } = useI18n()
   const element = useRef<HTMLDivElement>(null)
   const map = useRef<L.Map | null>(null)
@@ -210,6 +235,7 @@ export default function IndicatorMap({ farm, loading, panelTarget, sceneOpts }: 
   const overlays = useRef(new Map<string, L.ImageOverlay>())
   const grids = useRef<{ s2?: Grid; dem?: Grid }>({})
   const [active, setActive] = useState<string[]>(() => {
+    if (liteMode) return ['ndvi']
     try {
       const v = JSON.parse(localStorage.getItem(STORE) || 'null')
       return Array.isArray(v) && v.every(id => INDICATORS.some(i => i.id === id)) ? v : ['ndvi']
@@ -219,6 +245,50 @@ export default function IndicatorMap({ farm, loading, panelTarget, sceneOpts }: 
   })
   const [hidden, setHidden] = useState<string[]>([])
   const [opacity, setOpacity] = useState<Record<string, number>>({})
+  const [liteVirtualLayers, setLiteVirtualLayers] = useState<{ soil?: boolean; weather?: boolean; timelapse?: boolean }>({})
+  const [handyWaypoints, setHandyWaypoints] = useState<Array<{
+    id: string
+    label: string
+    lat: number
+    lon: number
+    type: string
+    symbol?: string
+    color?: string
+  }>>(() => {
+    try {
+      const raw = localStorage.getItem(`seva-gps-waypoints-${farm.id}`)
+      const parsed = raw ? JSON.parse(raw) : []
+      return Array.isArray(parsed) ? parsed : []
+    } catch {
+      return []
+    }
+  })
+  const [gpsOverlay, setGpsOverlay] = useState<{
+    mode: 'none' | 'tap-poly' | 'draw-line' | 'drop-pin'
+    tapVertices: [number, number][]
+    measureLine: [number, number][]
+    trackPoints: { lat: number; lon: number }[]
+    liveFix: { lat: number; lon: number; accuracyM: number; headingDeg: number | null } | null
+    locateTarget: { lat: number; lon: number; label: string } | null
+  }>({
+    mode: 'none',
+    tapVertices: [],
+    measureLine: [],
+    trackPoints: [],
+    liveFix: null,
+    locateTarget: null,
+  })
+  const gpsModeRef = useRef<'none' | 'tap-poly' | 'draw-line' | 'drop-pin'>('none')
+  gpsModeRef.current = gpsOverlay.mode
+  const [planningOverlay, setPlanningOverlay] = useState<{
+    showDrainage?: boolean
+    showBorewell?: boolean
+    showHotspots?: boolean
+    stressSpots?: Array<{ lat: number; lon: number; label?: string }>
+    weatherText?: string
+    soilText?: string
+    timelapseText?: string
+  } | null>(null)
   const [mineralOverlay, setMineralOverlay] = useState<{
     mineralKey: string
     mineralName: string
@@ -241,15 +311,39 @@ export default function IndicatorMap({ farm, loading, panelTarget, sceneOpts }: 
   const mrdsMarkersRef = useRef<L.LayerGroup | null>(null)
 
   useEffect(() => {
+    try {
+      const raw = localStorage.getItem(`seva-gps-waypoints-${farm.id}`)
+      const parsed = raw ? JSON.parse(raw) : []
+      setHandyWaypoints(Array.isArray(parsed) ? parsed : [])
+    } catch {
+      setHandyWaypoints([])
+    }
+  }, [farm.id])
+
+  useEffect(() => {
     const handleApplyLayer = (e: Event) => {
       const custom = e as CustomEvent<{ layerId?: string; enabled?: boolean }>
       const layerId = custom.detail?.layerId
       if (!layerId) return
+      if (VIRTUAL_LITE_LAYERS.has(layerId)) {
+        const enabled = custom.detail?.enabled !== false
+        setLiteVirtualLayers(prev => ({ ...prev, [layerId]: enabled }))
+        if (layerId === 'soil') {
+          if (enabled) {
+            setActive(prev => [...prev.filter(id => id !== 'bsi'), 'bsi'])
+            setHidden(prev => prev.filter(id => id !== 'bsi'))
+          } else {
+            setHidden(prev => (prev.includes('bsi') ? prev : [...prev, 'bsi']))
+          }
+        }
+        return
+      }
+      if (!INDICATORS.some(i => i.id === layerId)) return
       if (custom.detail?.enabled === false) {
         setHidden(prev => (prev.includes(layerId) ? prev : [...prev, layerId]))
         return
       }
-      setActive(prev => (prev.includes(layerId) ? prev : [layerId, ...prev]))
+      setActive(prev => [...prev.filter(id => id !== layerId), layerId])
       setHidden(prev => prev.filter(id => id !== layerId))
     }
     const handleShowMineralPoints = (e: Event) => {
@@ -263,13 +357,82 @@ export default function IndicatorMap({ farm, loading, panelTarget, sceneOpts }: 
         setMineralOverlay(custom.detail)
       }
     }
+    const handleSetAoiClip = (e: Event) => {
+      const custom = e as CustomEvent<{ clipped?: boolean }>
+      if (typeof custom.detail?.clipped === 'boolean') {
+        setAoiOnly(custom.detail.clipped)
+      }
+    }
+    const handleWaypointsUpdated = (e: Event) => {
+      const custom = e as CustomEvent<{ farmId?: string; waypoints?: any[] }>
+      if (!custom.detail || (custom.detail.farmId && custom.detail.farmId !== farm.id)) return
+      if (Array.isArray(custom.detail.waypoints)) {
+        setHandyWaypoints(custom.detail.waypoints)
+      }
+    }
+    const handleGpsSync = (e: Event) => {
+      const custom = e as CustomEvent<{
+        farmId?: string
+        mode?: 'none' | 'tap-poly' | 'draw-line' | 'drop-pin'
+        tapVertices?: [number, number][]
+        measureLine?: [number, number][]
+        trackPoints?: { lat: number; lon: number }[]
+        liveFix?: { lat: number; lon: number; accuracyM: number; headingDeg: number | null } | null
+        locateTarget?: { lat: number; lon: number; label: string } | null
+      }>
+      if (!custom.detail || (custom.detail.farmId && custom.detail.farmId !== farm.id)) return
+      setGpsOverlay({
+        mode: custom.detail.mode || 'none',
+        tapVertices: custom.detail.tapVertices || [],
+        measureLine: custom.detail.measureLine || [],
+        trackPoints: custom.detail.trackPoints || [],
+        liveFix: custom.detail.liveFix || null,
+        locateTarget: custom.detail.locateTarget || null,
+      })
+    }
+    const handleLocateTarget = (e: Event) => {
+      const custom = e as CustomEvent<{ farmId?: string; lat?: number; lon?: number; label?: string; panTo?: boolean }>
+      if (!custom.detail || (custom.detail.farmId && custom.detail.farmId !== farm.id)) return
+      if (typeof custom.detail.lat === 'number' && typeof custom.detail.lon === 'number') {
+        const target = { lat: custom.detail.lat, lon: custom.detail.lon, label: custom.detail.label || 'Target' }
+        setGpsOverlay(prev => ({ ...prev, locateTarget: target }))
+        if (custom.detail.panTo !== false && map.current) {
+          map.current.panTo([target.lat, target.lon], { animate: true })
+        }
+      }
+    }
+    const handlePlanningOverlay = (e: Event) => {
+      const custom = e as CustomEvent<{
+        farmId?: string
+        showDrainage?: boolean
+        showBorewell?: boolean
+        showHotspots?: boolean
+        stressSpots?: Array<{ lat: number; lon: number; label?: string }>
+        weatherText?: string
+        soilText?: string
+        timelapseText?: string
+      }>
+      if (!custom.detail || (custom.detail.farmId && custom.detail.farmId !== farm.id)) return
+      setPlanningOverlay(custom.detail)
+    }
+
     window.addEventListener('seva-apply-indicator-layer', handleApplyLayer)
     window.addEventListener('seva-show-mineral-points', handleShowMineralPoints)
+    window.addEventListener('seva-set-aoi-clip', handleSetAoiClip)
+    window.addEventListener('seva-waypoints-updated', handleWaypointsUpdated)
+    window.addEventListener('seva-gps-overlay-sync', handleGpsSync)
+    window.addEventListener('seva-locate-target', handleLocateTarget)
+    window.addEventListener('seva-field-planning-overlay', handlePlanningOverlay)
     return () => {
       window.removeEventListener('seva-apply-indicator-layer', handleApplyLayer)
       window.removeEventListener('seva-show-mineral-points', handleShowMineralPoints)
+      window.removeEventListener('seva-set-aoi-clip', handleSetAoiClip)
+      window.removeEventListener('seva-waypoints-updated', handleWaypointsUpdated)
+      window.removeEventListener('seva-gps-overlay-sync', handleGpsSync)
+      window.removeEventListener('seva-locate-target', handleLocateTarget)
+      window.removeEventListener('seva-field-planning-overlay', handlePlanningOverlay)
     }
-  }, [])
+  }, [farm.id])
   const [tick, setTick] = useState(0)
   const [busy, setBusy] = useState<string[]>([])
   /** Result of the last GeoTIFF export, shown in the map HUD. */
@@ -307,7 +470,10 @@ export default function IndicatorMap({ farm, loading, panelTarget, sceneOpts }: 
   })
   const baseLayers = useRef<L.TileLayer[]>([])
   const [tools, setTools] = useState(false)
-  const [aoiOnly, setAoiOnly] = useState(false)
+  const [aoiOnly, setAoiOnly] = useState(defaultAoiClipped)
+  useEffect(() => {
+    if (defaultAoiClipped) setAoiOnly(true)
+  }, [defaultAoiClipped])
   const [locked, setLocked] = useState(() => localStorage.getItem('seva-map-lock') === '1')
   const [mapObj, setMapObj] = useState<L.Map | null>(null)
 
@@ -680,7 +846,9 @@ export default function IndicatorMap({ farm, loading, panelTarget, sceneOpts }: 
   const pickedRef = useRef(setPicked)
   pickedRef.current = setPicked
 
-  useEffect(() => { localStorage.setItem(STORE, JSON.stringify(active)) }, [active])
+  useEffect(() => {
+    if (!liteMode) localStorage.setItem(STORE, JSON.stringify(active))
+  }, [active, liteMode])
 
   // Strict 75% Box Ratio Auto Zoom & MinZoom Boundary
   // Automatically resizes and fits the AOI so it fills 75% of the viewport container (12.5% padding on each margin).
@@ -866,6 +1034,15 @@ export default function IndicatorMap({ farm, loading, panelTarget, sceneOpts }: 
     }
     map.current = instance
     setMapObj(instance)
+    if (!instance.getPane('aoiMaskPane')) {
+      const maskPane = instance.createPane('aoiMaskPane')
+      maskPane.style.zIndex = '430'
+      maskPane.style.pointerEvents = 'none'
+    }
+    if (!instance.getPane('handyGpsPane')) {
+      const gpsPane = instance.createPane('handyGpsPane')
+      gpsPane.style.zIndex = '610'
+    }
     L.control.zoom({ position: 'bottomright' }).addTo(instance)
 
     // Staggered size invalidation to guarantee tile loading across all browser render passes
@@ -896,6 +1073,14 @@ export default function IndicatorMap({ farm, loading, panelTarget, sceneOpts }: 
 
     instance.on('click', (event: L.LeafletMouseEvent) => {
       const { lat, lng } = event.latlng
+      if (gpsModeRef.current !== 'none') {
+        window.dispatchEvent(
+          new CustomEvent('seva-map-tap-point', {
+            detail: { farmId: toolRef.current.farmId, lat, lon: lng },
+          })
+        )
+        return
+      }
       const t = toolRef.current
       if (t.tool === 'borewell') { addBorewell({ farmId: t.farmId, name: `Borewell ${t.n + 1}`, lat, lon: lng, depth: 90, level: 25, yieldM3h: 5, hours: 6 }); setTool('none'); return }
       if (t.tool === 'pipeline') { draftRef.current(d => [...d, [lng, lat]]); return }
@@ -1054,8 +1239,9 @@ export default function IndicatorMap({ farm, loading, panelTarget, sceneOpts }: 
       // Area of Interest Clipping Mask: exclusively reveals the AOI while masking surroundings
       if (aoiOnly) {
         L.polygon([worldOuter, ring], {
+          pane: 'aoiMaskPane',
           fillColor: bgMapColor,
-          fillOpacity: 0.94,
+          fillOpacity: liteMode ? 0.995 : 0.94,
           stroke: false,
           interactive: false
         }).addTo(group)
@@ -1063,9 +1249,9 @@ export default function IndicatorMap({ farm, loading, panelTarget, sceneOpts }: 
 
       const strokeColor = bgMode === 'black' ? '#34d399' : bgMode === 'white' ? '#059669' : '#10b981'
       // Premium cartographic boundary: subtle atmospheric tint + ambient luminescent rim + crisp precision core
-      L.polygon(ring, { fillColor: '#10b981', fillOpacity: 0.04, stroke: false, interactive: false }).addTo(group)
-      L.polygon(ring, { color: '#10b981', weight: 3.5, opacity: 0.28, fill: false, interactive: false }).addTo(group)
-      L.polygon(ring, { color: strokeColor, weight: 1.8, opacity: 0.98, fill: false, interactive: false }).addTo(group)
+      L.polygon(ring, { pane: 'aoiMaskPane', fillColor: '#10b981', fillOpacity: 0.04, stroke: false, interactive: false }).addTo(group)
+      L.polygon(ring, { pane: 'aoiMaskPane', color: '#10b981', weight: 3.5, opacity: 0.28, fill: false, interactive: false }).addTo(group)
+      L.polygon(ring, { pane: 'aoiMaskPane', color: strokeColor, weight: 1.8, opacity: 0.98, fill: false, interactive: false }).addTo(group)
 
       // Geodesic Buffer Zone Polygon
       if (bufferActive) {
@@ -1104,6 +1290,214 @@ export default function IndicatorMap({ farm, loading, panelTarget, sceneOpts }: 
       frame.current = null
     }
   }, [mapObj, farm.id, geo, dim, bgMode, aoiOnly, locked, busy.length, loading, bufferActive, bufferDist, bufferUnit])
+
+  const [computedTerrainInsights, setComputedTerrainInsights] = useState<{
+    weakSpot?: { lat: number; lon: number; ndvi: number }
+    hotspots: Array<{ lat: number; lon: number; ndvi: number }>
+    drainagePts: [number, number][]
+    borewellSpot?: { lat: number; lon: number; score: number }
+  }>({ hotspots: [], drainagePts: [] })
+
+  // Handy GPS Waypoints, Tap-to-Draw Polygon, Measurement Line, Live Track, 1-to-1 Locate & Field Planning Overlays
+  useEffect(() => {
+    const instance = map.current
+    if (!instance || !farm) return
+    const gpsLayer = L.layerGroup().addTo(instance)
+
+    // 1. Named colored pushpin / flag waypoints
+    handyWaypoints.forEach((wp) => {
+      const symbolFile = wp.symbol && wp.symbol.endsWith('.png') ? wp.symbol : 'castshadow-green.png'
+      const safeLabel = escapeHtml(wp.label)
+      const icon = L.divIcon({
+        className: 'seva-handy-wp-pin',
+        html: `<div style="display:flex;flex-direction:column;align-items:center;transform:translate(-50%,-90%);pointer-events:auto;">
+          <img src="/images/field-kit/pushpins/${symbolFile}" alt="" width="24" height="24" style="filter:drop-shadow(0 2px 3px rgba(0,0,0,0.45));" />
+          <span style="margin-top:1px;padding:1px 5px;border-radius:4px;background:rgba(15,23,42,0.88);color:#fff;font-size:10px;font-weight:700;white-space:nowrap;">${safeLabel}</span>
+        </div>`,
+        iconSize: [28, 34],
+        iconAnchor: [14, 24],
+      })
+      const m = L.marker([wp.lat, wp.lon], { icon, pane: 'handyGpsPane' }).addTo(gpsLayer)
+      m.bindTooltip(`${safeLabel} (${wp.lat.toFixed(5)}°, ${wp.lon.toFixed(5)}°)`)
+      m.on('click', () => {
+        window.dispatchEvent(
+          new CustomEvent('seva-locate-target', {
+            detail: { farmId: farm.id, lat: wp.lat, lon: wp.lon, label: wp.label, panTo: false },
+          })
+        )
+      })
+    })
+
+    // 2. Live GPS position & accuracy halo
+    if (gpsOverlay.liveFix) {
+      L.circle([gpsOverlay.liveFix.lat, gpsOverlay.liveFix.lon], {
+        pane: 'handyGpsPane',
+        radius: Math.max(2, gpsOverlay.liveFix.accuracyM),
+        color: '#0284c7',
+        weight: 1.5,
+        fillColor: '#38bdf8',
+        fillOpacity: 0.16,
+        interactive: false,
+      }).addTo(gpsLayer)
+      L.circleMarker([gpsOverlay.liveFix.lat, gpsOverlay.liveFix.lon], {
+        pane: 'handyGpsPane',
+        radius: 6,
+        color: '#ffffff',
+        weight: 2.5,
+        fillColor: '#0284c7',
+        fillOpacity: 1,
+        interactive: false,
+      })
+        .bindTooltip(`GPS ±${gpsOverlay.liveFix.accuracyM}m`)
+        .addTo(gpsLayer)
+    }
+
+    // 3. Tap-to-draw polygon preview
+    if (gpsOverlay.tapVertices.length > 0) {
+      const latLngs = gpsOverlay.tapVertices.map(([lon, lat]) => [lat, lon] as L.LatLngTuple)
+      if (latLngs.length >= 3) {
+        L.polygon(latLngs, {
+          pane: 'handyGpsPane',
+          color: '#059669',
+          weight: 2.5,
+          dashArray: '6 4',
+          fillColor: '#10b981',
+          fillOpacity: 0.2,
+          interactive: false,
+        }).addTo(gpsLayer)
+      } else if (latLngs.length >= 2) {
+        L.polyline(latLngs, { pane: 'handyGpsPane', color: '#059669', weight: 2.5, dashArray: '6 4' }).addTo(gpsLayer)
+      }
+      latLngs.forEach((pt, idx) => {
+        L.circleMarker(pt, {
+          pane: 'handyGpsPane',
+          radius: 5,
+          color: '#ffffff',
+          weight: 2,
+          fillColor: '#059669',
+          fillOpacity: 1,
+          interactive: false,
+        })
+          .bindTooltip(`Corner ${idx + 1}`)
+          .addTo(gpsLayer)
+      })
+    }
+
+    // 4. Measurement line overlay
+    if (gpsOverlay.measureLine.length > 0) {
+      const linePts = gpsOverlay.measureLine.map(([lon, lat]) => [lat, lon] as L.LatLngTuple)
+      if (linePts.length >= 2) {
+        L.polyline(linePts, {
+          pane: 'handyGpsPane',
+          color: '#0284c7',
+          weight: 3,
+          dashArray: '7 5',
+          interactive: false,
+        }).addTo(gpsLayer)
+      }
+      linePts.forEach((pt) => {
+        L.circleMarker(pt, {
+          pane: 'handyGpsPane',
+          radius: 4.5,
+          color: '#ffffff',
+          weight: 1.5,
+          fillColor: '#0284c7',
+          fillOpacity: 1,
+          interactive: false,
+        }).addTo(gpsLayer)
+      })
+    }
+
+    // 5. Walked boundary breadcrumbs
+    if (gpsOverlay.trackPoints.length >= 2) {
+      L.polyline(
+        gpsOverlay.trackPoints.map((p) => [p.lat, p.lon] as L.LatLngTuple),
+        { pane: 'handyGpsPane', color: '#f59e0b', weight: 3, opacity: 0.92, interactive: false }
+      ).addTo(gpsLayer)
+    }
+
+    // 6. 1-to-1 Locate navigation target vector
+    if (gpsOverlay.locateTarget) {
+      const originLat = gpsOverlay.liveFix?.lat ?? farm.lat
+      const originLon = gpsOverlay.liveFix?.lon ?? farm.lon
+      L.polyline(
+        [
+          [originLat, originLon],
+          [gpsOverlay.locateTarget.lat, gpsOverlay.locateTarget.lon],
+        ],
+        { pane: 'handyGpsPane', color: '#ea580c', weight: 3, dashArray: '5 6', opacity: 0.95, interactive: false }
+      ).addTo(gpsLayer)
+      L.circleMarker([gpsOverlay.locateTarget.lat, gpsOverlay.locateTarget.lon], {
+        pane: 'handyGpsPane',
+        radius: 10,
+        color: '#ea580c',
+        weight: 3,
+        fillColor: '#fdba74',
+        fillOpacity: 0.35,
+        interactive: false,
+      })
+        .bindTooltip(`Walk To: ${gpsOverlay.locateTarget.label}`)
+        .addTo(gpsLayer)
+    }
+
+    // 7. Field Planning overlays from real S2 & Copernicus DEM grids
+    if (planningOverlay?.showDrainage && computedTerrainInsights.drainagePts.length >= 2) {
+      L.polyline(computedTerrainInsights.drainagePts, {
+        pane: 'handyGpsPane',
+        color: '#0ea5e9',
+        weight: 3.5,
+        dashArray: '8 4',
+        opacity: 0.9,
+      })
+        .bindTooltip('Modeled D8 Runoff / Drainage Path (Copernicus DEM)')
+        .addTo(gpsLayer)
+    }
+
+    if (planningOverlay?.showBorewell && computedTerrainInsights.borewellSpot) {
+      const bw = computedTerrainInsights.borewellSpot
+      L.circleMarker([bw.lat, bw.lon], {
+        pane: 'handyGpsPane',
+        radius: 9,
+        color: '#0369a1',
+        weight: 2.5,
+        fillColor: '#38bdf8',
+        fillOpacity: 0.4,
+      })
+        .bindTooltip(`Borewell / Recharge Pocket (Terrain score ${Math.round(bw.score)})`)
+        .addTo(gpsLayer)
+    }
+
+    if (planningOverlay?.showHotspots && computedTerrainInsights.hotspots.length > 0) {
+      computedTerrainInsights.hotspots.forEach((spot, idx) => {
+        const m = L.circleMarker([spot.lat, spot.lon], {
+          pane: 'handyGpsPane',
+          radius: 8,
+          color: '#dc2626',
+          weight: 2,
+          fillColor: '#f97316',
+          fillOpacity: 0.45,
+        }).addTo(gpsLayer)
+        m.bindTooltip(`Low-vigor spot #${idx + 1} (NDVI ${spot.ndvi.toFixed(2)}) — tap to Walk To`)
+        m.on('click', () => {
+          window.dispatchEvent(
+            new CustomEvent('seva-locate-target', {
+              detail: {
+                farmId: farm.id,
+                lat: spot.lat,
+                lon: spot.lon,
+                label: `Hotspot #${idx + 1} (NDVI ${spot.ndvi.toFixed(2)})`,
+                panTo: true,
+              },
+            })
+          )
+        })
+      })
+    }
+
+    return () => {
+      gpsLayer.remove()
+    }
+  }, [mapObj, farm.id, farm.lat, farm.lon, handyWaypoints, gpsOverlay, planningOverlay, computedTerrainInsights])
 
   // Mineral anomaly points layer on map (Cluster centroids > 0.1 ha)
   useEffect(() => {
@@ -1202,18 +1596,86 @@ export default function IndicatorMap({ farm, loading, panelTarget, sceneOpts }: 
   useEffect(() => {
     let dead = false
     const missing = active.filter(id => !getCachedLayer(layerKey(id)) && (byId(id).source === 'DEM' || scene))
-    const needS2 = active.some(id => byId(id).source === 'S2') && scene
-    const needDem = active.some(id => byId(id).source === 'DEM')
+    const needS2 = (active.some(id => byId(id).source === 'S2') || Boolean(planningOverlay?.showHotspots)) && scene
+    const needDem = active.some(id => byId(id).source === 'DEM') || Boolean(planningOverlay?.showDrainage || planningOverlay?.showBorewell)
     const rendering: string[] = []
     ;(async () => {
       const ring = farmRing(farm)
       if (needS2) {
-        try { const grid = await loadScene(scene!, farm); if (dead) return; grids.current.s2 = grid }
+        try {
+          const grid = await loadScene(scene!, farm)
+          if (dead) return
+          grids.current.s2 = grid
+          const ndviFn = byId('ndvi').value
+          if (ndviFn) {
+            const { w, h, bbox, inside, ok, b } = grid
+            const lows: Array<{ lat: number; lon: number; ndvi: number }> = []
+            const step = Math.max(1, Math.floor(Math.sqrt((w * h) / 4000)))
+            for (let y = 0; y < h; y += step) {
+              const lat = bbox[3] - ((y + 0.5) / h) * (bbox[3] - bbox[1])
+              for (let x = 0; x < w; x += step) {
+                const i = y * w + x
+                if (!inside[i] || !ok[i]) continue
+                const v = ndviFn(b, i)
+                if (Number.isFinite(v) && v >= -0.2 && v < 0.3) {
+                  const lon = bbox[0] + ((x + 0.5) / w) * (bbox[2] - bbox[0])
+                  lows.push({ lat, lon, ndvi: v })
+                }
+              }
+            }
+            lows.sort((a, c) => a.ndvi - c.ndvi)
+            const pickedSpots: Array<{ lat: number; lon: number; ndvi: number }> = []
+            for (const cand of lows) {
+              if (pickedSpots.every(p => Math.hypot(p.lat - cand.lat, p.lon - cand.lon) > 0.00025)) {
+                pickedSpots.push(cand)
+                if (pickedSpots.length >= 4) break
+              }
+            }
+            const topLow = pickedSpots[0]
+            setComputedTerrainInsights(prev => ({ ...prev, weakSpot: topLow, hotspots: pickedSpots }))
+            if (topLow) {
+              window.dispatchEvent(new CustomEvent('seva-computed-weakspot', {
+                detail: { farmId: farm.id, lat: topLow.lat, lon: topLow.lon, ndvi: topLow.ndvi }
+              }))
+            }
+          }
+        }
         catch (e) { fail('S2', e) }
       }
       if (dead) return
       if (needDem) {
-        try { const grid = await loadDem(farm); if (dead) return; grids.current.dem = grid }
+        try {
+          const grid = await loadDem(farm)
+          if (dead) return
+          grids.current.dem = grid
+          const flowFn = byId('flow').value
+          const bwFn = byId('bw').value
+          const { w, h, bbox, inside, ok, b } = grid
+          const flowCands: Array<{ lat: number; lon: number; flow: number; elev: number }> = []
+          let bestBw: { lat: number; lon: number; score: number } | undefined
+          for (let y = 0; y < h; y++) {
+            const lat = bbox[3] - ((y + 0.5) / h) * (bbox[3] - bbox[1])
+            for (let x = 0; x < w; x++) {
+              const i = y * w + x
+              if (!inside[i] || !ok[i]) continue
+              const lon = bbox[0] + ((x + 0.5) / w) * (bbox[2] - bbox[0])
+              if (flowFn) {
+                const fl = flowFn(b, i)
+                const el = b.elev?.[i] ?? 0
+                if (Number.isFinite(fl) && fl > 0) flowCands.push({ lat, lon, flow: fl, elev: el })
+              }
+              if (bwFn) {
+                const bwScore = bwFn(b, i)
+                if (Number.isFinite(bwScore) && (!bestBw || bwScore > bestBw.score)) {
+                  bestBw = { lat, lon, score: bwScore }
+                }
+              }
+            }
+          }
+          flowCands.sort((a, c) => c.flow - a.flow)
+          const topFlow = flowCands.slice(0, 8).sort((a, c) => c.elev - a.elev).map(p => [p.lat, p.lon] as [number, number])
+          setComputedTerrainInsights(prev => ({ ...prev, drainagePts: topFlow, borewellSpot: bestBw }))
+        }
         catch (e) { fail('DEM', e) }
       }
       if (dead) return
@@ -1249,7 +1711,7 @@ export default function IndicatorMap({ farm, loading, panelTarget, sceneOpts }: 
       dead = true
       if (rendering.length) setBusy(b => b.filter(id => !rendering.includes(id)))
     }
-  }, [active.join(), geo, sceneKey, stretchDra, resamplingMethod])
+  }, [active.join(), geo, sceneKey, stretchDra, resamplingMethod, Boolean(planningOverlay?.showDrainage || planningOverlay?.showBorewell), Boolean(planningOverlay?.showHotspots)])
 
   useEffect(() => {
     const primaryId = [...active].reverse().find(id => !hidden.includes(id) && byId(id).source === 'S2')
@@ -1526,7 +1988,53 @@ export default function IndicatorMap({ farm, loading, panelTarget, sceneOpts }: 
 
   return (
     <div className="ix-outer">
-      {/* 1-Size Full-Window Control Toolbar Above Map */}
+      {/* Slim Lite Map Bar vs Pro Full-Window Toolbar */}
+      {liteMode ? (
+        <div
+          className="ix-main-toolbar"
+          role="toolbar"
+          aria-label={t('map.toolbarAria')}
+          style={{ justifyContent: 'space-between', flexWrap: 'wrap', padding: '6px 10px' }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+            <button
+              type="button"
+              className="ix-tb-btn"
+              onClick={() => {
+                if (map.current) fit75PercentAoi(map.current, true)
+              }}
+            >
+              <LocateFixed size={14} />
+              <span>{t('lite.map.zoomAoi', 'Zoom to AOI')}</span>
+            </button>
+            <button
+              type="button"
+              className={`ix-tb-btn ${aoiOnly ? 'on' : ''}`}
+              onClick={() => setAoiOnly((v) => !v)}
+            >
+              <Scissors size={14} />
+              <span>{t('map.clipAoi')}</span>
+              <b className="ix-btn-badge">{aoiOnly ? 'ON' : 'OFF'}</b>
+            </button>
+          </div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 5, flexWrap: 'wrap' }}>
+            {[
+              { id: 'hybrid', label: t('lite.map.baseSat', 'Satellite') },
+              { id: 'streets', label: t('lite.map.baseMap', 'Streets') },
+              { id: 'terrain', label: t('lite.map.baseTopo', 'Terrain') },
+            ].map((b) => (
+              <button
+                key={b.id}
+                type="button"
+                className={`ix-tb-btn ${base === b.id ? 'on' : ''}`}
+                onClick={() => setBase(b.id)}
+              >
+                <span>{b.label}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      ) : (
       <div className="ix-main-toolbar" role="toolbar" aria-label={t('map.toolbarAria')}>
         <button
           className={`ix-tb-btn ${layersBoxOpen && layersBoxTab === 'active' ? 'on' : ''}`}
@@ -1738,6 +2246,7 @@ export default function IndicatorMap({ farm, loading, panelTarget, sceneOpts }: 
           <b className="ix-btn-badge">75% Fit</b>
         </button>
       </div>
+      )}
 
       <div className="ix-wrap">
         <div
@@ -1758,6 +2267,65 @@ export default function IndicatorMap({ farm, loading, panelTarget, sceneOpts }: 
             }
           }}
         />
+
+        {/* Lite Virtual Layers & Planning Overlay Telemetry Badges (Clipped Map HUD) */}
+        {(liteVirtualLayers.soil ||
+          liteVirtualLayers.weather ||
+          liteVirtualLayers.timelapse ||
+          planningOverlay?.showDrainage ||
+          planningOverlay?.showBorewell ||
+          planningOverlay?.showHotspots) && (
+          <div
+            style={{
+              position: 'absolute',
+              top: 12,
+              left: 12,
+              zIndex: 850,
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 6,
+              maxWidth: 'min(310px, calc(100% - 24px))',
+              pointerEvents: 'none',
+            }}
+          >
+            {liteVirtualLayers.soil && planningOverlay?.soilText && (
+              <div style={{ background: 'rgba(255,255,255,0.94)', color: '#0f172a', padding: '6px 10px', borderRadius: 10, border: '1.5px solid #d97706', fontSize: 11.5, fontWeight: 700, boxShadow: '0 4px 12px rgba(15,23,42,0.12)' }}>
+                🪨 {planningOverlay.soilText}
+              </div>
+            )}
+            {liteVirtualLayers.weather && planningOverlay?.weatherText && (
+              <div style={{ background: 'rgba(255,255,255,0.94)', color: '#0f172a', padding: '6px 10px', borderRadius: 10, border: '1.5px solid #0284c7', fontSize: 11.5, fontWeight: 700, boxShadow: '0 4px 12px rgba(15,23,42,0.12)' }}>
+                🌦️ {planningOverlay.weatherText}
+              </div>
+            )}
+            {liteVirtualLayers.timelapse && planningOverlay?.timelapseText && (
+              <div style={{ background: 'rgba(255,255,255,0.94)', color: '#0f172a', padding: '6px 10px', borderRadius: 10, border: '1.5px solid #7c3aed', fontSize: 11.5, fontWeight: 700, boxShadow: '0 4px 12px rgba(15,23,42,0.12)' }}>
+                ⏱️ {planningOverlay.timelapseText}
+              </div>
+            )}
+            {planningOverlay?.showDrainage && (
+              <div style={{ background: 'rgba(255,255,255,0.94)', color: '#0369a1', padding: '5px 10px', borderRadius: 10, border: '1.5px solid #0ea5e9', fontSize: 11, fontWeight: 700, boxShadow: '0 4px 12px rgba(15,23,42,0.12)' }}>
+                🌊 {computedTerrainInsights.drainagePts.length >= 2
+                  ? t('lite.map.drainageOn', 'Copernicus DEM drainage path mapped inside AOI')
+                  : t('lite.map.drainageLoading', 'Calculating Copernicus DEM flow path…')}
+              </div>
+            )}
+            {planningOverlay?.showBorewell && (
+              <div style={{ background: 'rgba(255,255,255,0.94)', color: '#0369a1', padding: '5px 10px', borderRadius: 10, border: '1.5px solid #0284c7', fontSize: 11, fontWeight: 700, boxShadow: '0 4px 12px rgba(15,23,42,0.12)' }}>
+                💧 {computedTerrainInsights.borewellSpot
+                  ? `${t('lite.map.borewellZone', 'Recharge score')}: ${Math.round(computedTerrainInsights.borewellSpot.score)}/100`
+                  : t('lite.map.borewellLoading', 'Loading terrain recharge suitability…')}
+              </div>
+            )}
+            {planningOverlay?.showHotspots && (
+              <div style={{ background: 'rgba(255,255,255,0.94)', color: '#b91c1c', padding: '5px 10px', borderRadius: 10, border: '1.5px solid #f97316', fontSize: 11, fontWeight: 700, boxShadow: '0 4px 12px rgba(15,23,42,0.12)' }}>
+                ⚠️ {computedTerrainInsights.hotspots.length > 0
+                  ? `${computedTerrainInsights.hotspots.length} ${t('lite.map.hotspotsCount', 'low-vigor pockets flagged (tap marker to Walk To)')}`
+                  : t('lite.map.hotspotsZero', 'No NDVI < 0.30 low-vigor hotspot detected in clear scene')}
+              </div>
+            )}
+          </div>
+        )}
 
         {/* Mirror Window - shows points/data under cursor when active */}
         {mirrorWindow.visible && mouseOverMap && map.current && (
@@ -1781,11 +2349,16 @@ export default function IndicatorMap({ farm, loading, panelTarget, sceneOpts }: 
         <div className="ix-map-hud-bar" role="status" aria-label={t('map.statusAria')}>
           <div
             className="ix-unified-hud"
-            title={t('map.openCrewStudio')}
-            onClick={() => setGeeCenterOpen(true)}
+            title={liteMode ? t('lite.clippedBadge', 'Clipped strictly to selected AOI') : t('map.openCrewStudio')}
+            onClick={() => {
+              if (!liteMode) setGeeCenterOpen(true)
+            }}
+            style={liteMode ? { cursor: 'default' } : undefined}
           >
             <span className="gee-dot" />
-            <span className="hud-title">{earthEngineOverlay ? 'GEE Live · S2 L2A' : 'Sentinel-2 L2A'}</span>
+            <span className="hud-title">
+              {liteMode ? 'Sentinel-2 AOI' : earthEngineOverlay ? 'GEE Live · S2 L2A' : 'Sentinel-2 L2A'}
+            </span>
             <span className="hud-sep">·</span>
             <span>Zoom <b>{mapZoom.toFixed(1)}x</b></span>
             {locked && <span className="zoom-synced-pill">75%</span>}
@@ -3151,15 +3724,17 @@ export default function IndicatorMap({ farm, loading, panelTarget, sceneOpts }: 
           </div>
         )}
 
-        <GeeAgentCenter
-          farm={farm}
-          isOpen={geeCenterOpen}
-          onClose={() => setGeeCenterOpen(false)}
-          onApplyGeeSettings={(comp, combo, stretch) => {
-            setActiveBandCombo(combo)
-            setStretchDra(stretch)
-          }}
-        />
+        {!liteMode && (
+          <GeeAgentCenter
+            farm={farm}
+            isOpen={geeCenterOpen}
+            onClose={() => setGeeCenterOpen(false)}
+            onApplyGeeSettings={(comp, combo, stretch) => {
+              setActiveBandCombo(combo)
+              setStretchDra(stretch)
+            }}
+          />
+        )}
       </div>
 
       {/* 25% box ratio seedling-to-coconut palm tree loader during map processing */}

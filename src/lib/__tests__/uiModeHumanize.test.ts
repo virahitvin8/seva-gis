@@ -3,20 +3,38 @@ import assert from 'node:assert/strict'
 import { humanizeAoiCondition } from '../humanizeMetrics.ts'
 import { detectAppRuntime } from '../appRuntime.ts'
 
-test('humanizeAoiCondition avoids fabricating numbers when analysis and rain are missing', () => {
+test('humanizeAoiCondition avoids fabricating numbers when analysis, rain, and ET0 are missing', () => {
   const empty = humanizeAoiCondition({ areaHa: 2.5 })
   assert.equal(empty.hasAnalysis, false)
   assert.equal(empty.aoiHealthScore, null)
+  assert.equal(empty.waterAvailableMm, null)
+  assert.equal(empty.waterAvailableVolumeM3, null)
   assert.equal(empty.waterNeedMm, null)
   assert.equal(empty.waterVolumeM3, null)
   assert.equal(empty.dailyWaterMm, null)
-  assert.ok(empty.references.length >= 3)
+  assert.equal(empty.dailyWaterLiters, null)
+  assert.equal(empty.references.length, 7)
+  assert.ok(empty.referenceMap.moisture)
+  assert.ok(empty.referenceMap.stress)
 })
 
-test('humanizeAoiCondition computes score out of 100, water volumes, and sky themes from real inputs', () => {
+test('humanizeAoiCondition does not invent ET0 daily water demand when meteorology ET0 is absent', () => {
+  const partial = humanizeAoiCondition({ areaHa: 2.0, rain7dMm: 22 })
+  assert.equal(partial.waterAvailableMm, 16.5)
+  assert.equal(partial.waterAvailableVolumeM3, 330)
+  assert.equal(partial.dailyWaterMm, null)
+  assert.equal(partial.waterNeedMm, null)
+  assert.equal(partial.waterVolumeM3, null)
+})
+
+test('humanizeAoiCondition computes score out of 100, real-ET0 water volumes, and sky themes', () => {
   const cond = humanizeAoiCondition({
     areaHa: 2.0,
     rain7dMm: 22,
+    et0Next7Mm: 28.0, // 4.0 mm/day from live Open-Meteo FAO-56 ET0
+    soilMoisturePct: 24,
+    tempC: 26,
+    weatherDate: '2026-11-20T05:30:00Z',
     analysis: {
       scene: { id: 'S2A_TEST', datetime: '2026-11-20T05:10:00Z', cloud: 4 },
       ndvi: { mean: 0.66, min: 0.25, max: 0.85, p10: 0.42, p50: 0.68, p90: 0.81, n: 100 },
@@ -34,11 +52,22 @@ test('humanizeAoiCondition computes score out of 100, water volumes, and sky the
   assert.equal(cond.aoiHealthScore, Math.round(((0.66 + 0.1) / 0.95) * 100))
   assert.equal(cond.skyTheme, 'rain')
   assert.equal(cond.dailyWaterMm, 4.0)
-  // weekly demand 4*7=28 minus 0.75*22=16.5 -> 11.5 mm -> 2.0 ha * 10 = 230 m3
+  assert.equal(cond.dailyWaterLiters, 80000)
+  // 0.75 * 22 = 16.5; soil reserve = (0.24 - 0.08) * 270 = 43.2 -> 59.7 mm avail
+  assert.equal(cond.waterAvailableMm, 59.7)
+  assert.equal(cond.waterAvailableVolumeM3, 1194)
+  assert.equal(cond.waterAvailableVolumeL, 1194000)
+  // weekly deficit = 28 - 16.5 = 11.5 mm -> 230 m3
   assert.equal(cond.waterNeedMm, 11.5)
   assert.equal(cond.waterVolumeM3, 230)
   assert.equal(cond.references[0].acquisitionDate, '2026-11-20')
   assert.equal(cond.references[0].cloudPct, 4)
+
+  const dryCond = humanizeAoiCondition({ areaHa: 1.0, rainNext7Mm: 1, tempC: 37 })
+  assert.equal(dryCond.skyTheme, 'dry')
+
+  const wmoRain = humanizeAoiCondition({ areaHa: 1.0, rainNext7Mm: 2, weatherCode: 63 })
+  assert.equal(wmoRain.skyTheme, 'rain')
 })
 
 test('detectAppRuntime returns false in standard SSR/Node/browser window and detects Android WebView / Capacitor', () => {

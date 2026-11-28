@@ -5,10 +5,10 @@
 | Layer | Responsibility | Tech |
 |---|---|---|
 | Presentation | Sign-in, map studio, field intelligence, node graph, reports | React 19, TypeScript, Vite 8, Leaflet, Tailwind CSS v4, motion (CSS/SVG) |
-| Application | State, i18n (en/te/hi), guards, exporters | Hooks, `Guard` error boundaries, `translations.ts`, `src/lib/api.ts` |
-| Service (backend) | Auth, GEE processing, weather proxy, email, bridge dispatch | Node/Express (`server/geeServer.ts`) |
+| Application | State, i18n (en/te/hi), guards, exporters | Hooks, `Guard` error boundaries, `src/lib/i18nCatalog.ts`, `src/lib/api.ts` |
+| Service (backend) | Auth, GEE processing, weather proxy, email, bridge dispatch | Node HTTP server (`server.js`, `server/geeServer.ts`) |
 | Engines | Compute and cartography | Google Earth Engine (service account), PyQGIS, arcpy, MATLAB Engine / GNU Octave, GDAL |
-| Delivery | Web, mobile, desktop | GitHub Pages + backend host, Capacitor (Android/iOS), Tauri (Windows/macOS/Linux) |
+| Delivery | Web, mobile | GitHub Pages, Vercel Edge API, Docker (Nginx + Node), Capacitor (Android) |
 
 ## 2. Data flow
 
@@ -130,37 +130,22 @@ sevagis.dpdns.org ──► GitHub Pages (static SPA, CNAME)
 | Panel exception | `Guard` error boundary → "Try again / Reload" card |
 | All APIs down (offline) | Friendly banner, no blank screen |
 
-## 10. Quality gates (in order)
-
-1. `npm run typecheck` — zero errors
-2. `npm run build` — zero warnings
-3. Gitleaks secret scan (CI)
-4. Playwright matrix — ≥1 080 executed cases, screenshots to `/qa-evidence`, NDJSON log
-5. Click checklist (`CLICK_CHECKLIST.md`) — desktop / tablet / phone, en / te / hi
-6. Final review (`FINAL_REVIEW_ROLE.md`) — GO / NO-GO gate
-
-## 11. Honesty policy
-
-- **No synthetic data.** `et0Mm` and `soilTemp0cmC` are `null` when not provided by the upstream API; the UI renders "n/a".
-- **No hardcoded dates.** Acquisition date comes from GEE `system:time_start`; scene count is displayed.
-- **Estimated fallback.** When `VITE_API_BASE` is unset, `geeSpectralEngine.ts` uses a geometry-based estimator labelled `dataQuality: 'estimated'` with reduced confidence and a ⚠️ warning on every card.
-- **Minerals are Indicated.** `% of AOI` = mean of binary pixel mask above a stated band-ratio threshold — not mineral abundance.
-- **Citations on every index.** Formula, sensor, acquisition date, confidence, and peer-reviewed citation shown on every spectral card.
-
-## 12. Licences (key dependencies)
+## 10. Licences (key dependencies)
 
 | Dependency | Licence | Notes |
 |---|---|---|
 | React, Vite | MIT | |
 | Leaflet | BSD-2-Clause | |
+| MapLibre GL | BSD-3-Clause | |
 | Tailwind CSS | MIT | |
 | Turf.js | MIT | |
+| Capacitor, `@capacitor/geolocation`, `@capacitor/share` | MIT | |
 | GDAL (via system) | MIT/X | |
 | QGIS / PyQGIS | GPL-2.0 | Integrated via open PyQGIS API only |
 | ArcGIS / arcpy | Proprietary | Automated only via official arcpy; not redistributed |
 | MATLAB Engine | Proprietary | GNU Octave (GPL-3.0) used as free fallback |
 | Google Earth Engine | GEE ToS | Service account; check ToS before commercial use |
-| OpenSMS (daslearning-org) | MIT | |
-| LeanREA (aicodeking) | MIT | Credited in README |
+| OpenSMS (daslearning-org) | Apache-2.0 | |
+| LeanREA (aicodeking) | MIT | Credited in `CREDITS.md` |
 
-SEVA.GIS is licensed **GPL-3.0-or-later**. See `LICENSE` and `LICENSES/` for full dependency texts.
+SEVA.GIS core (web app, server proxies, mobile app, ArcGIS toolbox, and Octave scripts) is licensed **Apache-2.0** (see [`LICENSE`](LICENSE) and [`NOTICE`](NOTICE)); the QGIS plugin under [`plugins/qgis/`](plugins/qgis/LICENSE) is licensed **GPL-3.0-or-later**. See [`CREDITS.md`](CREDITS.md) and [`THIRD_PARTY_LICENSES.md`](THIRD_PARTY_LICENSES.md) for third-party dependency texts.

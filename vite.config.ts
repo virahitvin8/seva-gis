@@ -40,9 +40,9 @@ function resolveBuildStamp() {
   }
   if (!gitCount) {
     try {
-      gitCount = Number(execSync('git rev-list --count HEAD', { cwd: import.meta.dirname, encoding: 'utf-8' }).trim()) || 47
+      gitCount = Number(execSync('git rev-list --count HEAD', { cwd: import.meta.dirname, encoding: 'utf-8' }).trim()) || 48
     } catch {
-      gitCount = 47
+      gitCount = 48
     }
   }
   return {
@@ -50,7 +50,7 @@ function resolveBuildStamp() {
     commit: gitCommit || 'local',
     buildNumber: gitCount,
     buildDate: new Date().toISOString(),
-    apkVersionCode: Number(process.env.VITE_APK_VERSION_CODE || 47),
+    apkVersionCode: Number(process.env.VITE_APK_VERSION_CODE || 48),
   }
 }
 

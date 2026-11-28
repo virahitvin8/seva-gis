@@ -38,7 +38,8 @@ Every open-source project contributing concepts, formats, or algorithms is recor
 | **React** | `facebook/react` | Declarative reactive user interface library | MIT |
 | **Tailwind CSS** | `tailwindlabs/tailwindcss` | Modern utility-first design system | MIT |
 | **Capacitor** | `ionic-team/capacitor` | Native mobile runtime (Android APK/AAB) | MIT |
-| **Tauri** | `tauri-apps/tauri` | Lightweight cross-platform native desktop binary (Windows .exe/.msi) | Apache-2.0 / MIT |
+| **@capacitor/geolocation** | `ionic-team/capacitor-geolocation` | Native Android/mobile GPS location & live waypoint tracking | MIT |
+| **@capacitor/share** | `ionic-team/capacitor-plugins` | Native Android/mobile share sheet for simplified field reports | MIT |
 | **QGIS** | `qgis/QGIS` | Open-source desktop GIS, PyQGIS automation plugin | GPL-3.0-or-later |
 | **GDAL** | `OSGeo/gdal` | Geospatial Data Abstraction Library for format conversions | MIT / X11 |
 | **GNU Octave** | `gnu-octave` | High-level interactive language for numerical time-series analysis | GPL-3.0-or-later |

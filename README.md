@@ -1,135 +1,99 @@
-# SEVA.GIS — Where Satellites Meet Soil
+# SEVA.GIS
 
-[![Version](https://img.shields.io/badge/version-4.7.0-2E7D32?style=flat-square)](https://github.com/virahitvin8/seva-gis/releases/latest)
-[![License](https://img.shields.io/badge/license-Apache--2.0-blue?style=flat-square)](LICENSE)
-[![CI](https://github.com/virahitvin8/seva-gis/actions/workflows/ci.yml/badge.svg)](https://github.com/virahitvin8/seva-gis/actions/workflows/ci.yml)
-[![Container](https://img.shields.io/badge/ghcr.io-seva--gis-0db7ed?style=flat-square&logo=docker)](https://github.com/virahitvin8/seva-gis/pkgs/container/seva-gis)
-[![Android APK](https://img.shields.io/badge/Android-SEVA.GIS%20APK-3DDC84?style=flat-square&logo=android)](https://github.com/virahitvin8/seva-gis/releases/latest/download/seva-gis-latest.apk)
+A local-first geospatial portal and Android field app that clips open Sentinel-2, Sentinel-1, Copernicus 30 m elevation, ISRIC soil grids, and live Open-Meteo weather strictly to any Area of Interest (AOI) you draw, walk with GPS, or upload — in **English**, **తెలుగు (Telugu)**, and **हिन्दी (Hindi)**. If an upstream feed fails, it renders **"Data unavailable"** with the exact reason and a Retry button rather than making up values.
 
-**SEVA.GIS** (**S**patial **E**valuation & **V**egetation **A**nalytics, **G**eographic **I**nformation **S**ystem) is a free, local-first satellite agronomy, field survey, and precision GIS platform built for farmers, researchers, field officers, and engineers — in **English**, **తెలుగు (Telugu)**, and **हिन्दी (Hindi)**.
+**[Open SEVA.GIS on the Web](https://sevagis.dpdns.org)** · **[Download Android APK (`v4.7.0`)](https://github.com/virahitvin8/seva-gis/releases/latest/download/seva-gis-latest.apk)** · [Cloudflare Mirror](https://sevagis.is-a.bot) · [Vercel API Edge](https://seva-gis.vercel.app)
 
-> **No subscription. No cloud lock-in. No black-box guesswork.**  
-> Draw or walk your field boundary. SEVA.GIS streams public Sentinel-2 L2A & Sentinel-1 scenes, Copernicus 30 m elevation, ISRIC soil grids, and live weather inside your browser or Capacitor Android APK. When a remote source is unreachable, SEVA.GIS shows **"Data unavailable"** with the exact reason and a Retry button instead of inventing numbers.
+## Credit
 
----
+Created and architected by **N. Akshit Vinay** (MSc GIS & Remote Sensing, BSc Agriculture).
 
-## Live Sites & Domains
+SEVA.GIS is built directly on open public Earth-observation data and open-source tools: **ESA Copernicus** (Sentinel-1, Sentinel-2 L2A, and Copernicus GLO-30 DEM), **ISRIC SoilGrids**, **Open-Meteo**, **NASA POWER**, **IAGA IGRF-14**, **Leaflet**, **MapLibre GL**, and **Turf.js**. Field compasses and pushpins come from **NASA WorldWind Java**; the keyless multi-provider LLM router builds on [`tashfeenahmed/freellmapi`](https://github.com/tashfeenahmed/freellmapi) (MIT); telemetry exports follow [`timmbogner/Farm-Data-Relay-System`](https://github.com/timmbogner/Farm-Data-Relay-System) (MIT); SMS bridging supports [`daslearning-org/OpenSMS`](https://github.com/daslearning-org/OpenSMS) (Apache-2.0); smallholder mobile navigation ergonomics draw from [`virahitvin8/khetmap`](https://github.com/virahitvin8/khetmap) (MIT); and self-hosted email relay recipes adapt Docker/Worker setups under [`deploy/mail/`](deploy/mail/README.md).
 
-| Surface | URL | TLS / Hosting Status |
-|---|---|---|
-| **Primary Production Web App** | [https://sevagis.dpdns.org](https://sevagis.dpdns.org) | Live over HTTPS (GitHub Pages custom `CNAME`) |
-| **Mirror Domain** | [https://sevagis.is-a.bot](https://sevagis.is-a.bot) | Live over HTTPS (`HTTP/2 200` via Cloudflare SSL) |
-| **Vercel Edge & API Proxy** | [https://seva-gis.vercel.app](https://seva-gis.vercel.app) | Live — hosts serverless `/api/send-report` & `/api/opensms-proxy` |
-| **Latest Android APK** | [seva-gis-latest.apk](https://github.com/virahitvin8/seva-gis/releases/latest/download/seva-gis-latest.apk) | Auto-built in CI (`android-build.yml`) with live web OTA popup sync |
-| **`sevagis.is-a.dev` Alias** | [https://sevagis.is-a.dev](https://sevagis.is-a.dev) | Needs DNS/proxy update (see note below) |
+Full licenses and attributions are listed in [`CREDITS.md`](CREDITS.md) and [`THIRD_PARTY_LICENSES.md`](THIRD_PARTY_LICENSES.md). Domain definitions live in [`GLOSSARY.md`](GLOSSARY.md).
 
-> **Why browsers show `"Your connection is not private"` on `sevagis.is-a.dev`:**  
-> GitHub Pages only permits one custom domain in [`public/CNAME`](public/CNAME) (`sevagis.dpdns.org`), so direct DNS from `sevagis.is-a.dev` to `185.199.111.153` receives GitHub's `*.github.io` wildcard certificate (`NET::ERR_CERT_COMMON_NAME_INVALID`). Fix this outside git by either adding `sevagis.is-a.dev` in Vercel Project Settings -> Domains and pointing the `is-a-dev/register` `CNAME` record to `cname.vercel-dns.com`, or enabling Cloudflare Full SSL proxy in front of GitHub Pages / Vercel. See [SECURITY.md](SECURITY.md).
+## Install
 
----
+- **Web / PWA:** Open [sevagis.dpdns.org](https://sevagis.dpdns.org) (or the [sevagis.is-a.bot](https://sevagis.is-a.bot) mirror or [seva-gis.vercel.app](https://seva-gis.vercel.app)) in Chrome, Edge, or Safari, then **Add to Home Screen** if you want standalone PWA launch.
+- **Android APK:** Download [`seva-gis-latest.apk`](https://github.com/virahitvin8/seva-gis/releases/latest/download/seva-gis-latest.apk) from GitHub Releases (also mirrored in [`releases/seva-gis-latest.apk`](releases/seva-gis-latest.apk)) and allow installing from that source. Uses Capacitor with native `@capacitor/geolocation` and `@capacitor/share`.
+- **Docker (GHCR Multi-Arch):** Pull and run the `linux/amd64` + `linux/arm64` Nginx + Node container:
+  ```bash
+  docker run -p 8080:8080 ghcr.io/virahitvin8/seva-gis:main
+  ```
+- **QGIS & ArcGIS Plugins:** Install [`public/plugins/seva_gis_qgis_plugin.zip`](public/plugins/seva_gis_qgis_plugin.zip), [`public/plugins/seva_gee_flow_qgis.zip`](public/plugins/seva_gee_flow_qgis.zip), or [`public/plugins/seva_gee_flow_arcgis.zip`](public/plugins/seva_gee_flow_arcgis.zip) in QGIS (`127.0.0.1:8765` bridge) or ArcMap / ArcGIS Pro.
+- **Local Development:** Needs Node.js 22+ and `pnpm` (`packageManager: pnpm@9.15.0`).
+  ```bash
+  git clone https://github.com/virahitvin8/seva-gis.git
+  cd seva-gis
+  pnpm install --frozen-lockfile --ignore-scripts
+  npm run dev
+  ```
+  The dev server listens on port `8443` with hot reload and local dev middleware for email, security audit, and scout beacon endpoints. Start the standalone backend HTTP server with `npm start` (`server.js`).
 
-## What's New in v4.7.0
+## Use
 
-- **Simplified (Lite) & Advanced (Pro) Dual Experience (`src/lib/uiMode.tsx`, `src/components/LiteShell.tsx`)**:
-  - **Mobile App (Android APK / Standalone PWA)** runs **Simplified Mode** exclusively with a Three-Lines (`≡`) drawer, mobile bottom bar, weather-reactive sky header, Area of Interest Condition (`/100` score), tick-box map layers clipped strictly to the selected polygon, clickable `(i)` satellite/formula references, time-lapse comparisons, and one-tap Simplified Report sharing via Email, WhatsApp, or SMS.
-  - **Website (`sevagis.dpdns.org`)** provides a top-bar switcher between **Simplified** and **Advanced** workbench views.
-- **Verified Auth & 10-Second Atomic Clockwise Dial (`src/Auth.tsx`)**:
-  - `Continue with Google` opens an explicit account selector (never auto-picks a placeholder account), `Continue as Guest` prompts for the user's profile name, Sign-up/Sign-in verify real credentials cleanly, and the Clockwise visualizer steps every 10 seconds with atomic dispersion/reformation across all discipline blocks.
-- **Inline Handy GPS & Cleaner Workspace (`src/components/InlineHandyGpsBar.tsx`)**:
-  - Drop NASA WorldWind pushpins, record walked GPS boundaries, inspect 6 coordinate formats (DD, DMS, DDM, UTM, MGRS, DIGIPIN), project waypoints, and export GPX/KML/CSV directly inside the workspace without modal clutter.
+### Sign In, Guest, or Mobile Welcome
 
-### Previous v4.6.1 Highlights
+- **Continue as Guest** prompts you for a display name before opening the workspace. Your areas of interest stay on your device.
+- **Continue with Google** launches an explicit Google Account Picker (`prompt: 'select_account'`) when `VITE_GOOGLE_CLIENT_ID` is configured; if no OAuth Client ID is set on a deployment, it explains that plainly instead of creating a fake demo session.
+- **Email Sign Up / Sign In** validates email and password locally and includes a **Remember me on this device** checkbox (`localStorage` when checked, `sessionStorage` when unchecked).
+- **Mobile App / Standalone PWA** opens with a **Welcome to SEVA.GIS** sheet offering Guest, Google, Email account setup, and English / తెలుగు / हिन्दी language selection before entering the map.
+- Below sign-in on desktop/web, a 10-second clockwise showcase orbits six active geospatial disciplines (`Precision Agriculture`, `Hydrology & Drainage`, `Terrain & Topography`, `Geology & Minerals`, `Soil Health & Hazard`, `Device Vault & Cartography`) with a Canvas atom-dispersion transition (honoring `prefers-reduced-motion`).
 
-- **Self-Hosted Open-Source Mail & Cross-Origin Relay (`deploy/mail/`, `server/directMailService.js`, `api/`)**:
-  - Eliminates `HTTP 405` errors on static hosts (`sevagis.dpdns.org`) and Capacitor Android APKs by enabling explicit-origin CORS on `/api/send-report` & `/api/opensms-proxy`, automatic cross-origin relay fallback (`seva-gis.vercel.app`), and direct HTTPS Worker dispatch.
-  - Built-in adapters & deployment templates for **Stalwart Mail Server** (`stalwartlabs/mail-server` — RFC 8620 JMAP submission), **Cloudflare Edge Mail Worker** (`hieunc229/mailflare` zero-server pattern written Apache-2.0), **`docker-mailserver`** (MIT SMTP + DKIM/DMARC/SPF), **Mailcow Dockerized** (external groupware relay), and **Eigen** (`eigen-is/eigen` MIT workspace), plus OpenSMS reachability probing (`probeOpenSmsGateway`) alongside 1-tap Phone SMS & WhatsApp links.
-- **FreeLLMAPI Multi-Provider Bandit Router (`src/services/freeLlmRouter.ts`)**:
-  - Derived cleanly from [`tashfeenahmed/freellmapi`](https://github.com/tashfeenahmed/freellmapi) (MIT License).
-  - Thompson/Beta-posterior candidate scoring across four presets (`balanced`, `smartest`, `fastest`, `reliable`) with bounded headroom guardrails, escalating cooldown ladder (`2m -> 10m -> 1h -> 24h`), authoritative `Retry-After` handling, and half-time recovery probes.
-  - Configurable directly inside **Gemini 4 Argon Cognitive GeoAI Advisor** (`FreeLLMAPI /v1` gateway, `Groq`, `OpenRouter`, and `Google Gemini`), falling back cleanly to the offline **FAO-56 agronomic engine** when no key/gateway is active.
-- **NASA WorldWind Field Imagery Kit & SEVA.GIS Branded Android Launcher (`public/images/field-kit/`)**:
-  - Integrated NASA WorldWind Java SDK / Blue Marble sprite assets (`notched-compass.png`, `earth-map-512x256.png`, `BMNG_world.topo.bathy.200405.3.2048x1024.jpg`, crosshairs, layer manager icons, and pushpin markers) across **Precision Dashboard**, **Tactical Map**, **Geodesy Tools**, and **Waypoint Metadata Sheet**.
-  - Kept the signature SEVA.GIS banyan emblem as the Web PWA touch icon (`apple-touch-icon.png`) and generated multi-density Android launcher icons (`mipmap-*`) + splash drawables from [`public/logo.png`](public/logo.png).
-- **Farm Data Relay System (FDRS) Firmware Config Export**:
-  - Export ready-to-compile Arduino/ESP32 `fdrs_node_config.h` headers (`#define USE_LORA` / `#define USE_ESPNOW`, reading ID, gateway MAC) directly from the Field Studio Voice Memo & Telemetry joint (`exportFdrsNodeConfigHeader()`).
-- **Automated Multi-Package Release & Container Pipeline**:
-  - `CI` ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)): verifies `pnpm-lock.yaml` (`--frozen-lockfile`), TypeScript check, full Node test suite, EN/HI/TE localization parity, production bundle, and `gitleaks` secret scan.
-  - `Docker Package (GHCR)` ([`.github/workflows/docker.yml`](.github/workflows/docker.yml)): builds and pushes multi-arch `linux/amd64` + `linux/arm64` images to `ghcr.io/virahitvin8/seva-gis`.
-  - `Android APK Auto-Build & Multi-Package Release` ([`.github/workflows/android-build.yml`](.github/workflows/android-build.yml)): publishes `seva-gis-latest.apk`, `seva-gis-v<ver>.apk`, `latest-android.yml` (SHA-512 updater metadata), `seva-gis-web-v<ver>.tar.gz`, and QGIS/ArcGIS plugins to GitHub Releases on `main` pushes and `v*` tags.
+### Lite Mode vs. Pro Mode
 
----
+- **On Mobile App (`isApp`):** Locked to **Lite (Simple) Mode** (`LiteShell`). Tap the top-left **☰** menu to pick or add an Area of Interest, toggle the 7 clipped map layers (**Vegetation / NDVI**, **Moisture / NDMI & NDWI**, **Land Cover**, **Slope & Elevation**, **Soil Profile**, **Weather**, and **Time-Lapse**), check the weather-reactive **AOI Condition (`/100`)** and 3-metric **Water Plan** (**Water available mm**, **Estimated volume m³/L**, **Estimated water required per day**), open any **`(i)`** badge to inspect exact dataset/date/formula citations, walk to named GPS pushpins with live bearing/distance, or share a **Simplified Area Report** via WhatsApp, SMS, Email, print, or native Android share.
+- **On Website:** Switch freely between **🌱 Simple** and **🛰️ Pro** with the top-bar pill toggle. **Pro Mode** exposes the full multi-panel workbench alongside the embedded **Inline Handy GPS** bar, interactive clipped MapLibre/Leaflet views, **NAVI Field Guide** tour, field geodesy (DD/DMS/DDM/UTM/MGRS/DIGIPIN, IGRF-14, EGM2008), voice memos with FDRS Arduino/ESP32 header export (`fdrs_node_config.h`), and full satellite band ratios.
 
-## Core Capabilities
+## How it works
 
-| Capability | Details |
-|---|---|
-| **Crop & Vegetation Intelligence** | Client-side STAC discovery & Cloud-Optimized GeoTIFF streaming for Sentinel-2 L2A & Sentinel-1 SAR (NDVI, NDRE, NDMI, EVI, SAVI, MSAVI, GNDVI, BSI) with Scene Classification (SCL) cloud masking. |
-| **Hydrology, Soil & Minerals** | Copernicus 30 m DEM slope/drainage/TWI, ISRIC soil texture/organic carbon/pH, weather + NASA POWER fallback, and surface mineral cluster indicators ("Likely / Indicated"). |
-| **Mobile Field Studio (Web + Android)** | Two modes — **Simple 1-Tap Farmer Mode** with voice readout (EN/HI/TE) and **Industrial Precision Mode**: live GNSS averaging, 7 datums, exact UTM/MGRS/DDM/PlusCode/Maidenhead/DIGIPIN, IAGA IGRF-14 Epoch 2025 magnetic declination, EGM2008 orthometric height, MapLibre GL offline tile planner (Z13-Z16), GPX/KML/CSV export, and Web Audio voice memos. |
-| **Remote Field Scout & Dispatch** | Shareable browser scout link (`/api/scout`) with GPS watermark stamp, plus Direct Dispatch Console supporting `/api/send-report` (SMTP/Resend/SendGrid/Brevo) and `/api/opensms-proxy` / LAN OpenSMS SIM gateway. |
-| **Live Website-to-APK Sync** | Installed Android APKs poll [`/version.json`](public/version.json) and [`/updates/latest.json`](public/updates/latest.json), prompting users with an in-app 1-tap update dialog whenever `main` deploys. |
-| **Local-First Privacy** | Farm polygons, tracklogs, waypoints, and optional API keys remain in browser `IndexedDB` / `localStorage` on your device unless you choose to export or share them. |
+1. **Draw, walk, or upload an Area of Interest.** Boundaries created on the map, walked via `@capacitor/geolocation` / browser GNSS, or imported from GeoJSON, KML, GPX, or zipped Shapefiles are stored as WGS84 (`EPSG:4326`) polygons inside browser `IndexedDB` (`Dexie`). Coordinates stay local unless you click share or export.
+2. **Stream open imagery, terrain, and weather.** Client discovery queries public Sentinel-2 L2A / Sentinel-1 Cloud-Optimized GeoTIFF ranges via STAC/TiTiler (`stacTitiler.ts`, `indicators.ts`) and optional Google Earth Engine server routes (`server/geeServer.ts` via `VITE_API_BASE` / `VITE_EE_API_URL`), alongside Copernicus 30 m DEM, ISRIC SoilGrids, and Open-Meteo with NASA POWER fallback (`weatherService.ts`).
+3. **Clip, cloud-mask, and compute honestly.** Sentinel-2 Scene Classification (`SCL`) masks cloud and shadow pixels, inverse polygon masking clips overlays strictly to the active AOI, and spectral bands produce `NDVI`, `NDMI`, `NDWI`, `NDRE`, salinity, burn-scar, and likely mineral-cluster indicators (`geeSpectralEngine.ts`). Mineral layers indicate likely surface clusters (% of AOI pixels over a threshold, never confirmed mineral abundance).
+4. **Report and dispatch without vendor lock-in.** Advisory emails send through Vercel `/api/send-report` & `/api/report/send-email` (when SMTP/provider secrets or user-configured mail gateways are set) or client `mailto:` fallback; static hosts (`sevagis.dpdns.org`) relay cross-origin to Vercel (`corsPolicy.js`) or an Apache-2.0 **Mailflare** Cloudflare Worker (`deploy/mail/`). Native Capacitor APKs share reports with `@capacitor/share` and sync updates by polling `/version.json` and `/updates/latest.json`.
 
----
+### Files
 
-## Use It in 3 Steps
+| Path | What it is |
+| --- | --- |
+| `src/Auth.tsx`, `src/useClockwiseEngine.ts`, `src/components/ClockwiseParticleShowcase.tsx` | Account/Guest/Google/Mobile Welcome gate and 10s canvas clockwise visualizer |
+| `src/App.tsx`, `src/Mitra.tsx`, `src/WaterPanel.tsx`, `src/FieldHealthScore.tsx` | Top-level mode router, Pro workbench, NAVI guided tour, 3-metric water card, and AOI condition score |
+| `src/lib/uiMode.tsx`, `src/lib/appRuntime.ts` | Dual-mode state (`lite` / `pro`), Capacitor/PWA detection, and app mode locking |
+| `src/components/LiteShell.tsx`, `src/lib/humanizeMetrics.ts` | Mobile & Simple shell, `☰` menu, clipped layer checkboxes, weather-reactive sky, and simplified report |
+| `src/components/InlineHandyGpsBar.tsx`, `src/IndicatorMap.tsx` | Embedded GNSS HUD, colored pushpin waypoints, boundary walk/draw/upload, 1-to-1 walk-to compass, and clipped AOI map |
+| `src/lib/i18n.tsx`, `src/lib/i18nCatalog.ts` | Native English (`en`), Hindi (`hi`), and Telugu (`te`) localization provider and message catalog |
+| `src/lib/indicators.ts`, `src/lib/stacTitiler.ts`, `src/services/geeSpectralEngine.ts` | In-browser Sentinel band math, SCL masking, STAC range fetches, and GEE adapter |
+| `src/services/weatherService.ts`, `src/services/freeLlmRouter.ts`, `src/services/appUpdateService.ts` | Open-Meteo/NASA POWER weather fetcher, multi-provider LLM cooldown router, and Web/APK OTA update checker |
+| `api/send-report.js`, `api/report/send-email.js`, `api/opensms-proxy.js`, `server/corsPolicy.js` | Vercel serverless email/OpenSMS endpoints with explicit origin allow-listing |
+| `server.js`, `server/geeServer.ts`, `server/directMailService.js` | Standalone Node HTTP server (`/api/gee/render`, `/api/weather`, `/api/auth/google/*`, `/api/scout-beacon/*`, `/api/bridge/execute`) |
+| `capacitor.config.ts`, `android/` | Capacitor 7 Android wrapper (`org.sevagis.app`) with geolocation and share plugins |
+| `plugins/`, `public/plugins/` | QGIS (`GPL-3.0-or-later`) and ArcGIS (`Apache-2.0`) desktop bridge plugins |
+| `deploy/mail/`, `Dockerfile`, `nginx.conf`, `start.sh` | Self-hosted mail templates (Stalwart, Mailflare Worker, DMS, Mailcow, Eigen) and Cloud Run container config |
 
-1. **Mark or import your land (AOI)** — Draw on the map, trace vertices by walking in **Field Studio**, look up an Indian village/DIGIPIN, or upload GeoJSON, KML, or zipped Shapefile.
-2. **Stream open satellite & terrain layers** — SEVA.GIS queries public STAC catalogs, decodes GeoTIFF pixel windows in-browser, masks clouds, and adds Copernicus 30 m elevation + local weather.
-3. **Inspect, compare & export** — Review plain-language field advisories in English, Telugu, or Hindi, view mineral/anomaly clusters on the map, or export PDF, HTML, `.doc`, GPX/KML/CSV, QGIS/ArcGIS packages, or Docker self-hosted deployments.
+## Limits
 
----
+- **Cloud cover & satellite availability:** Optical Sentinel-2 bands (10–20 m resolution) cannot read through dense clouds. If cloud masking leaves no usable pixels or an API rejects requests, SEVA.GIS shows **"Data unavailable"** with the failure reason instead of guessing numbers. Surface mineral indicators show pixels exceeding spectral ratio thresholds ("likely / indicated"), not confirmed subsurface deposits or abundance.
+- **Hosting split (`api/` vs. `server.js`):** Vercel (`seva-gis.vercel.app`) deploys only `/api/send-report`, `/api/report/send-email`, and `/api/opensms-proxy`. Full server routes (`/api/gee/render`, `/api/weather`, `/api/auth/google/*`, `/api/scout-beacon/*`, `/api/security/*`, `/api/bridge/execute`) exist only on the Node `server.js` / Docker runtime (`PORT=8081` behind Nginx in the container). Static GitHub Pages (`sevagis.dpdns.org`) forwards email/OpenSMS requests cross-origin to Vercel or a user-configured Mailflare Worker.
+- **`sevagis.is-a.dev` certificate mismatch:** GitHub Pages binds one custom `CNAME` (`sevagis.dpdns.org`), so direct DNS pointing `sevagis.is-a.dev` to GitHub Pages serves GitHub's `*.github.io` certificate (`NET::ERR_CERT_COMMON_NAME_INVALID`). Use [sevagis.dpdns.org](https://sevagis.dpdns.org) or [sevagis.is-a.bot](https://sevagis.is-a.bot), or route `sevagis.is-a.dev` through Vercel Domains / Cloudflare proxy as documented in [`SECURITY.md`](SECURITY.md).
+- **Android APK remote URL & cold offline boot:** `capacitor.config.ts` sets `server.url: 'https://sevagis.dpdns.org'` so live website updates sync to installed APKs without rebuilding the APK. If the app is cold-launched completely offline before any page cache has warmed, WebView falls back to `errorPath` rather than serving updated local assets.
+- **Google OAuth & automated email delivery:** Interactive Google Account Picker & Drive sync require `VITE_GOOGLE_CLIENT_ID` at build time; automated email dispatch requires configured SMTP/Resend/SendGrid/Brevo credentials or a Cloudflare Mail Worker, otherwise falling back to opening the user's email app (`mailto:`).
 
-## How Data Flows
+## Publishing
 
-```mermaid
-flowchart LR
-  U[Field Boundary / GPS Fix on Device] --> S[STAC & COG Range Requests]
-  S --> C[SCL Cloud Masking & Band Math in Browser]
-  C --> A[Health, Water, Soil & Indicated Mineral Layers]
-  A --> O[Interactive Maps, Voice Readout & Reports]
-  O --> D[Optional Dispatch: Email / OpenSMS / FDRS / QGIS]
-```
-
----
-
-## Install & Run Everywhere
-
-| Platform | Command / Link |
-|---|---|
-| **Web Browser / PWA** | Open [https://sevagis.dpdns.org](https://sevagis.dpdns.org) (or [https://seva-gis.vercel.app](https://seva-gis.vercel.app)) |
-| **Android APK** | Download [`seva-gis-latest.apk`](https://github.com/virahitvin8/seva-gis/releases/latest/download/seva-gis-latest.apk) or install [`releases/seva-gis-latest.apk`](releases/seva-gis-latest.apk) |
-| **Docker (GHCR Multi-Arch)** | `docker run -p 8080:8080 ghcr.io/virahitvin8/seva-gis:main` |
-| **Self-Hosted Mail & Cloudflare Worker** | Compose templates & Worker under [`deploy/mail/`](deploy/mail/README.md) (`stalwartlabs/mail-server`, `mailflare` pattern Worker, `docker-mailserver`, `mailcow`, `eigen`) |
-| **QGIS / ArcGIS Plugins** | Install [`public/plugins/seva_gee_flow_qgis.zip`](public/plugins/seva_gee_flow_qgis.zip), [`seva_gis_qgis_plugin.zip`](public/plugins/seva_gis_qgis_plugin.zip), or [`seva_gee_flow_arcgis.zip`](public/plugins/seva_gee_flow_arcgis.zip) |
-| **Local Development** | `git clone https://github.com/virahitvin8/seva-gis && pnpm install --frozen-lockfile && npm run dev` |
-
-### Local Verification Commands
+Verification commands matching [`.github/workflows/ci.yml`](.github/workflows/ci.yml):
 
 ```bash
 pnpm install --frozen-lockfile --ignore-scripts
 npm run typecheck
 npm test
+npm run i18n:coverage
 npm run build
 ```
 
----
+`vite build` stamps `dist/version.json` and `dist/updates/latest.json` (default `VITE_APK_VERSION_CODE=48`) so deployed web apps and installed APKs detect updates automatically. Pushing to `main` runs GitHub Pages deployment + debug Android APK multi-asset release (`.github/workflows/deploy.yml` calling `android-build.yml`), `ghcr.io` container builds (`docker.yml`), and optional `@capgo/cli` OTA upload (`seva-mobile-ota.yml` when `CAPGO_API_KEY` is configured). Contributor and security rules are in [`CONTRIBUTING.md`](CONTRIBUTING.md) and [`SECURITY.md`](SECURITY.md).
 
-## Documentation & Governance
+## License
 
-- [GLOSSARY.md](GLOSSARY.md) — Canonical definitions for domain concepts (`AOI`, `DIGIPIN`, `Bandit Router`, `FDRS`, `OTA`, `IAGA IGRF-14`).
-- [CREDITS.md](CREDITS.md) — Third-party attributions including `tashfeenahmed/freellmapi` (MIT), NASA WorldWind Java / Blue Marble (`NASA-1.3`), `Farm-Data-Relay-System` (MIT), `IAGA IGRF-14`, `MapLibre GL`, and `Capacitor`.
-- [CONTRIBUTING.md](CONTRIBUTING.md) — Branch rules, verification requirements, and attribution policy.
-- [SECURITY.md](SECURITY.md) — Local-first key storage rules, secret scanning policy, and multi-domain TLS guidance.
-
----
-
-## Licenses
-
-- **Core Web App, Server Proxies, Mobile Field Suite, ArcGIS Toolbox & Octave Scripts**: [Apache License 2.0](LICENSE) (see [NOTICE](NOTICE)).
-- **QGIS Plugin**: [GNU GPL v3.0 or later](plugins/qgis/LICENSE).
-- **Third-Party Components**: Documented with license tags in [CREDITS.md](CREDITS.md) and [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md).
-
----
-
-Created and architected by **N. Akshit Vinay** (MSc GIS & Remote Sensing, BSc Agriculture).
+- Core Web App, Server Proxies, Android Wrapper, ArcGIS Toolbox, and Octave Scripts: **Apache License 2.0** ([`LICENSE`](LICENSE), [`NOTICE`](NOTICE)).
+- QGIS Plugin under `plugins/qgis/`: **GNU GPL v3.0 or later** ([`plugins/qgis/LICENSE`](plugins/qgis/LICENSE)).
+- Third-party components and data terms: [`CREDITS.md`](CREDITS.md) and [`THIRD_PARTY_LICENSES.md`](THIRD_PARTY_LICENSES.md).

@@ -5586,3 +5586,299 @@ body {
   box-shadow: 0 20px 60px rgba(11, 31, 53, 0.18), 0 0 0 1px rgba(0, 102, 179, 0.08) !important;
 }
 
+/* === v4.7.0 Dual-Mode, Bottom Nav, White Modals, NAVI Spotlight & LiteShell Polish === */
+.bottom-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 10px;
+  border-top: 1px solid rgba(255, 255, 255, 0.14);
+}
+.bottom-nav-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  flex-wrap: wrap;
+}
+.bottom-nav .help,
+.navi-guide-btn {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 10px;
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: 10px;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #e2e8f0;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  cursor: pointer;
+  transition: background 0.18s ease, border-color 0.18s ease, color 0.18s ease;
+}
+.bottom-nav .help:hover,
+.bottom-nav .help:focus-visible,
+.navi-guide-btn:hover,
+.navi-guide-btn:focus-visible {
+  background: rgba(16, 185, 129, 0.18);
+  border-color: rgba(16, 185, 129, 0.45);
+  color: #ffffff;
+}
+.bottom-nav .profile {
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
+  padding: 12px 0 14px;
+}
+.bottom-nav .profile .logout {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11.5px;
+  font-weight: 700;
+  padding: 6px 9px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+/* Binance-style Simple | Pro mode toggle pill */
+.mode-toggle-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 999px;
+  background: #f1f5f9;
+  border: 1.5px solid #cbd5e1;
+  box-shadow: inset 0 1px 2px rgba(15, 23, 42, 0.06);
+  flex-shrink: 0;
+}
+.mode-toggle-pill button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 12px;
+  min-height: 30px;
+  border-radius: 999px;
+  border: none;
+  background: transparent;
+  color: #334155;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.1;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.18s ease, color 0.18s ease, box-shadow 0.18s ease;
+}
+.mode-toggle-pill button:hover {
+  color: #0f172a;
+  background: rgba(15, 23, 42, 0.06);
+}
+.mode-toggle-pill button.active,
+.mode-toggle-pill button.is-active,
+.mode-toggle-pill button[aria-pressed='true'],
+.mode-toggle-pill button[data-active='true'] {
+  background: #059669;
+  color: #ffffff;
+  box-shadow: 0 2px 8px rgba(5, 150, 105, 0.3);
+}
+.mode-toggle-pill button.pro.active,
+.mode-toggle-pill button[data-mode='pro'].active,
+.mode-toggle-pill button[data-mode='pro'][aria-pressed='true'] {
+  background: #0f172a;
+  color: #ffffff;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.28);
+}
+.mode-toggle-pill button:focus-visible {
+  outline: 2px solid #059669;
+  outline-offset: 2px;
+}
+
+/* Crisp high-contrast white modal surface */
+.modal-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 1100;
+  background: rgba(15, 23, 42, 0.56);
+  backdrop-filter: blur(4px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 18px;
+}
+.modal-card-white {
+  background: #ffffff !important;
+  color: #0f172a !important;
+  border: 1.5px solid #cbd5e1 !important;
+  border-radius: 18px !important;
+  box-shadow: 0 24px 64px rgba(15, 23, 42, 0.24) !important;
+  position: relative;
+  width: min(640px, 94vw);
+  max-height: 90vh;
+  overflow-y: auto;
+  padding: 24px;
+}
+.modal-card-white h1,
+.modal-card-white h2,
+.modal-card-white h3,
+.modal-card-white h4,
+.modal-card-white strong {
+  color: #0f172a !important;
+}
+.modal-card-white p,
+.modal-card-white small,
+.modal-card-white .modal-subtitle {
+  color: #475569 !important;
+}
+.modal-card-white input,
+.modal-card-white select,
+.modal-card-white textarea {
+  background: #ffffff !important;
+  color: #0f172a !important;
+  border: 1.5px solid #cbd5e1 !important;
+  border-radius: 10px;
+}
+.modal-card-white input:focus,
+.modal-card-white select:focus,
+.modal-card-white textarea:focus {
+  outline: none;
+  border-color: #059669 !important;
+  box-shadow: 0 0 0 3px rgba(5, 150, 105, 0.16);
+}
+.modal-card-white .modal-close,
+.modal-close-white {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background: #f1f5f9 !important;
+  color: #0f172a !important;
+  border: 1px solid #cbd5e1 !important;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+.modal-card-white .modal-close:hover,
+.modal-close-white:hover {
+  background: #e2e8f0 !important;
+  color: #0f172a !important;
+}
+.modal-card-white .modal-close:focus-visible,
+.modal-close-white:focus-visible {
+  outline: 2px solid #059669;
+  outline-offset: 2px;
+}
+
+/* NAVI tour spotlight & smooth scroll targets */
+.navi-highlight {
+  outline: 3px solid #15803d !important;
+  outline-offset: 4px;
+  box-shadow: 0 0 0 8px rgba(21, 128, 61, 0.18) !important;
+  border-radius: 14px;
+  position: relative;
+  z-index: 45;
+  scroll-margin-top: 84px;
+  transition: box-shadow 0.25s ease, outline-color 0.25s ease;
+}
+[data-tour-id],
+[data-tour],
+.dashboard-section-wrapper {
+  scroll-margin-top: 84px;
+}
+.dashboard-section-wrapper {
+  margin-bottom: 16px;
+}
+.mi-pop {
+  z-index: 100001;
+  border: 1.5px solid #cbd5e1;
+}
+
+/* SEVA LiteShell responsive polish & mobile safe-area */
+#lite-shell-root {
+  padding-bottom: calc(88px + env(safe-area-inset-bottom, 0px));
+  -webkit-tap-highlight-color: transparent;
+}
+.lite-header {
+  position: sticky;
+  top: 0;
+  z-index: 900;
+  background: #ffffff;
+  border-bottom: 1px solid #e2e8f0;
+  padding: 10px 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.lite-card {
+  background: #ffffff !important;
+  color: #0f172a !important;
+  border: 1.5px solid #cbd5e1 !important;
+  border-radius: 16px !important;
+  box-shadow: 0 4px 16px rgba(15, 23, 42, 0.05) !important;
+}
+.lite-layer-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.btn-lite-secondary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 8px;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #0f172a;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+.btn-lite-secondary:hover {
+  background: #f8fafc;
+  border-color: #94a3b8;
+}
+.btn-lite-secondary:focus-visible {
+  outline: 2px solid #059669;
+  outline-offset: 2px;
+}
+@media (max-width: 640px) {
+  #lite-shell-root main {
+    padding: 10px !important;
+  }
+  .mode-toggle-pill button {
+    padding: 5px 9px;
+    font-size: 11px;
+  }
+  .modal-card-white {
+    padding: 18px;
+    border-radius: 14px !important;
+  }
+}
+
+/* Accessibility & reduced-motion safety (Constitution Rule 13) */
+@media (prefers-reduced-motion: reduce) {
+  .navi-highlight,
+  .mode-toggle-pill,
+  .mode-toggle-pill button,
+  .btn-lite-secondary,
+  .modal-card-white,
+  .modal-close-white,
+  .bottom-nav .help,
+  .navi-guide-btn,
+  .mi-spot,
+  .mi-pop,
+  #lite-shell-root * {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+}
+

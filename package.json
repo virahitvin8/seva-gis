@@ -29,6 +29,8 @@
     "@capacitor/android": "7.0.1",
     "@capacitor/cli": "7.0.1",
     "@capacitor/core": "7.0.1",
+    "@capacitor/geolocation": "^7.0.0",
+    "@capacitor/share": "^7.0.0",
     "@fortawesome/fontawesome-free": "^7.3.1",
     "@turf/buffer": "^7.4.0",
     "dexie": "^4.4.6",

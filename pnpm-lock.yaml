@@ -33,8 +33,8 @@ importers:
         specifier: ^4.4.6
         version: 4.4.6
       geolib:
-        specifier: ^3.3.14
-        version: 3.3.14
+        specifier: ^4.0.2
+        version: 4.0.2
       leaflet:
         specifier: ^1.9.4
         version: 1.9.4
@@ -657,8 +657,8 @@ packages:
     engines: {node: ^8.16.0 || ^10.6.0 || >=11.0.0}
     os: [darwin]
 
-  geolib@3.3.14:
-    resolution: {integrity: sha512-uQ1772h3OjhWvL/HhSRZTMjBKIKoc4wFksLDqzqOkuG/2TgBbTwFamU0Disx3sNFk/BOweHyhKoVaYDuLIpsxQ==}
+  geolib@4.0.2:
+    resolution: {integrity: sha512-QvBQvSO03XO8TV+/Dk6UOgAolqZlXDOs2ebvLg6Qd6WDulbpdcutjYLXo90GzUjF2rr7NAZMENk+MAKHjShoVw==}
 
   gl-matrix@3.4.4:
     resolution: {integrity: sha512-latSnyDNt/8zYUB6VIJ6PCh2jBjJX6gnDsoCZ7LyW7GkqrD51EWwa9qCoGixj8YqBtETQK/xY7OmpTF8xz1DdQ==}
@@ -1711,7 +1711,7 @@ snapshots:
   fsevents@2.3.3:
     optional: true
 
-  geolib@3.3.14: {}
+  geolib@4.0.2: {}
 
   gl-matrix@3.4.4: {}
 

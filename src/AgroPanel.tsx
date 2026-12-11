@@ -138,7 +138,7 @@ function Section({
                   transition: 'all 0.15s ease'
                 }}
               >
-                {showMore ? '▴ Show Essential Only' : `▾ More details (${hiddenCount} more)`}
+                {showMore ? `▴ ${t('agro.showEssential', 'Show Essential Only')}` : `▾ ${t('agro.moreDetails', 'More details')} (${hiddenCount})`}
               </button>
             </div>
           )}
@@ -178,26 +178,22 @@ export default function AgroPanel({ farm }: Props) {
   const a = farm.analysis
   const spectral: Param[] | undefined = a?.means && INDICATORS.filter(i => i.source === 'S2' && i.ramp && a.means![i.id] !== undefined).map(i => {
     const v = a.means![i.id]
-    const kf = kidFriendlyIndicator(i.id, v, a.stressPct)
+    const kf = kidFriendlyIndicator(i.id, v, a.stressPct, t)
     return { label: kf.label, value: v.toFixed(2), note: kf.note, tone: kf.tone }
   })
   const terrain: Param[] | undefined = a && a.slopeDeg !== undefined ? [
     {
-      label: 'Elevation above sea level',
+      label: t('agro.terrainElevLabel', 'Elevation above sea level'),
       value: `${a.elevMean?.toFixed(0)} m`,
-      note: `The terrain model places this field about ${a.elevMean?.toFixed(0)} m above sea level. Check local low spots and a nearby thermometer for frost or drainage decisions.`,
+      note: `Copernicus GLO-30 DEM (~${a.elevMean?.toFixed(0)} m above sea level).`,
       tone: 'neutral'
     },
     {
-      label: 'Field slope / tilt',
+      label: t('agro.terrainSlopeLabel', 'Field slope / tilt'),
       value: `${a.slopeDeg.toFixed(1)}° (${a.slopePct?.toFixed(1)}%)`,
-      note: (a.slopePct ?? 0) > 15
-        ? `Water may run downhill quickly on this estimated ${a.slopePct?.toFixed(1)}% grade. Check for rills after rain and ask a local adviser before earthworks.`
-        : (a.slopePct ?? 0) > 8
-        ? `The estimated ${a.slopePct?.toFixed(1)}% grade can move water and soil during heavy rain. Walk the field after rain and note where runoff travels.`
-        : (a.slopePct ?? 0) < 1
-        ? `This area is nearly level in the terrain model. Look for low spots and standing water after rain before planning drains.`
-        : `The terrain model shows a gentle grade. Check actual water movement and field outlets after rain.`,
+      note: (a.slopePct ?? 0) > 8
+        ? `${a.slopePct?.toFixed(1)}% grade — inspect runoff channels after rain.`
+        : `${a.slopePct?.toFixed(1)}% gentle-to-level grade.`,
       tone: (a.slopePct ?? 0) > 8 || (a.slopePct ?? 0) < 1 ? 'warn' : 'neutral'
     },
   ] : undefined
@@ -326,17 +322,17 @@ export default function AgroPanel({ farm }: Props) {
   }
 
   return <section className="ag-wrap">
-    <div className="intelligence-heading"><h2>Agronomy parameters <span>Sentinel-2 · Open-Meteo · SoilGrids · Copernicus DEM · Click any box for 3D card analysis</span></h2></div>
+    <div className="intelligence-heading"><h2>{t('agro.heading', 'Agronomy parameters')} <span>{t('agro.subheading', 'Sentinel-2 · Open-Meteo (Past, Live & 7d Forecast) · SoilGrids · Copernicus DEM')}</span></h2></div>
     <div className="ag-cols">
-      <Section title="Crop & spectral indices" sub={a ? `Farm mean · ${new Date(a.scene.datetime).toLocaleDateString()}` : 'waiting for scene'} icon={Satellite} items={spectral} empty="Refresh to compute vegetation, water and soil indices from Sentinel-2." onRefresh={() => { window.dispatchEvent(new CustomEvent('seva-refresh-spectral')) }} onCardClick={handleCardClick} />
-      <Section title="Weather & atmosphere" sub={w?.error ? t('common.dataUnavailable', 'Data unavailable') : 'Open-Meteo, live'} icon={CloudSun} items={w?.data && weatherParams(w.data)} error={w?.error} empty="Loading weather…" src={['weather']} onRefresh={refreshWeather} onCardClick={handleCardClick} essentialLimit={5}/>
-      <Section title="Soil water & temperature" sub={w?.error ? t('common.dataUnavailable', 'Data unavailable') : 'Modelled by depth'} icon={Thermometer} items={w?.data && soilWaterParams(w.data)} error={w?.error} empty="Loading soil moisture…" src={['weather', 'model']} onRefresh={refreshWeather} onCardClick={handleCardClick} essentialLimit={4}/>
-      <Section title="Soil properties" sub={s?.error ? t('common.dataUnavailable', 'Data unavailable') : 'SoilGrids 250 m, 0-5 cm'} icon={Shovel} items={s?.data && soilParams(s.data)} error={s?.error} empty="Loading soil data…" src={['soil']} onRefresh={refreshSoil} onCardClick={handleCardClick}/>
-      <Section title="Terrain" sub="Farm DEM statistics" icon={Mountain} items={terrain} empty="Elevation loads with the satellite analysis." src={['dem']} onRefresh={refreshDem} onCardClick={handleCardClick}/>
+      <Section title={t('agro.secSpectral', 'Crop & spectral indices')} sub={a ? `${t('agro.farmMean', 'Farm mean')} · ${new Date(a.scene.datetime).toLocaleDateString()}` : t('agro.waitingScene', 'waiting for scene')} icon={Satellite} items={spectral} empty={t('agro.emptySpectral', 'Refresh to compute vegetation, water and soil indices from Sentinel-2.')} onRefresh={() => { window.dispatchEvent(new CustomEvent('seva-refresh-spectral')) }} onCardClick={handleCardClick} />
+      <Section title={t('agro.secWeather', 'Weather & atmosphere')} sub={w?.error ? t('common.dataUnavailable', 'Data unavailable') : t('agro.weatherSub', 'Open-Meteo · Past, Live & Forecast')} icon={CloudSun} items={w?.data && weatherParams(w.data, t)} error={w?.error} empty={t('agro.loadingWeather', 'Loading weather…')} src={['weather']} onRefresh={refreshWeather} onCardClick={handleCardClick} essentialLimit={7}/>
+      <Section title={t('agro.secSoilWater', 'Soil water & temperature')} sub={w?.error ? t('common.dataUnavailable', 'Data unavailable') : t('agro.modelDepthSub', 'Modelled by depth')} icon={Thermometer} items={w?.data && soilWaterParams(w.data, t)} error={w?.error} empty={t('agro.loadingSoilWater', 'Loading soil moisture…')} src={['weather', 'model']} onRefresh={refreshWeather} onCardClick={handleCardClick} essentialLimit={4}/>
+      <Section title={t('agro.secSoilProps', 'Soil properties')} sub={s?.error ? t('common.dataUnavailable', 'Data unavailable') : t('agro.soilGridsSub', 'SoilGrids 250 m, 0-5 cm')} icon={Shovel} items={s?.data && soilParams(s.data, t)} error={s?.error} empty={t('agro.loadingSoil', 'Loading soil data…')} src={['soil']} onRefresh={refreshSoil} onCardClick={handleCardClick}/>
+      <Section title={t('agro.secTerrain', 'Terrain')} sub={t('agro.terrainSub', 'Farm DEM statistics')} icon={Mountain} items={terrain} empty={t('agro.emptyTerrain', 'Elevation loads with the satellite analysis.')} src={['dem']} onRefresh={refreshDem} onCardClick={handleCardClick}/>
     </div>
-    <details className="sc-guide"><summary>What to look for on your farm</summary><div className="sc-grid">{spectralIds.map(id => <ScaleBox key={id} id={id} compact/>)}</div></details>
-    <div className="ag-key"><span><i className="good"/>Favourable</span><span><i className="warn"/>Watch</span><span><i className="bad"/>Act or risk</span><span><i/>Information only</span> Card edge colour shows the status of each value.</div>
-    <small className="ag-note">Weather, soil water, and soil properties are broad-area estimates, not readings from your field. Satellite maps use clear pixels; check unusual patches on the ground.</small>
+    <details className="sc-guide"><summary>{t('agro.lookForSummary', 'What to look for on your farm')}</summary><div className="sc-grid">{spectralIds.map(id => <ScaleBox key={id} id={id} compact/>)}</div></details>
+    <div className="ag-key"><span><i className="good"/>{t('agro.keyGood', 'Favourable')}</span><span><i className="warn"/>{t('agro.keyWarn', 'Watch')}</span><span><i className="bad"/>{t('agro.keyBad', 'Act or risk')}</span><span><i/>{t('agro.keyInfo', 'Information only')}</span> {t('agro.keyNote', 'Card edge colour shows the status of each value.')}</div>
+    <small className="ag-note">{t('agro.disclaimer', 'Weather, soil water, and soil properties are broad-area estimates, not readings from your field. Satellite maps use clear pixels; check unusual patches on the ground.')}</small>
 
     {activeCard && (
       <InsightPlayingCardModal

@@ -26,8 +26,6 @@ import {
   ExternalLink,
   FileArchive,
   Image,
-  Smartphone,
-  Settings,
   ChevronDown,
   ChevronUp,
   RefreshCw,
@@ -62,27 +60,9 @@ import { executeEmailPackageDelivery, type EmailGenerationResult } from './lib/e
 import {
   sendReportDirectToEmail,
   getStoredSmtpConfig,
-  saveStoredSmtpConfig,
   getStoredMailServerConfig,
-  saveStoredMailServerConfig,
-  MAIL_SERVER_PRESETS,
-  type MailBackendPreset,
   type MailServerConfig,
 } from './lib/directEmailService'
-import {
-  cleanPhoneNumber,
-  generateAdvisoryMessage,
-  sendViaOpenSmsGateway,
-  probeOpenSmsGateway,
-  getStoredOpenSmsConfig,
-  saveStoredOpenSmsConfig,
-  getNativeSmsUri,
-  getWhatsAppUri,
-  OpenSmsGatewayError,
-  type OpenSmsConfig,
-  type AdvisoryLanguage,
-  type MessageTemplateType,
-} from './lib/openSmsGateway'
 import { openReportPrintView } from './lib/reportPdf'
 import { useI18n } from './lib/i18n'
 
@@ -147,26 +127,9 @@ function ReportPanelInner({ farm }: { farm: ReportFarm }) {
   const [emailDeliveredDirectly, setEmailDeliveredDirectly] = useState(false)
   const [emailPackage, setEmailPackage] = useState<EmailGenerationResult | null>(null)
   const [copiedEmail, setCopiedEmail] = useState(false)
-  const [dispatchChannel, setDispatchChannel] = useState<'email' | 'sms'>('email')
   const [showManualOptions, setShowManualOptions] = useState(false)
-  const [showGatewayConfig, setShowGatewayConfig] = useState(false)
-  const [smtpConfig, setSmtpConfig] = useState(getStoredSmtpConfig)
-  const [mailServerConfig, setMailServerConfig] = useState<MailServerConfig>(getStoredMailServerConfig)
-  const [openSmsConfig, setOpenSmsConfig] = useState<OpenSmsConfig>(getStoredOpenSmsConfig)
-  const [openSmsProbe, setOpenSmsProbe] = useState<string>('')
-  const [smsPhoneInput, setSmsPhoneInput] = useState<string>(() => {
-    try {
-      return localStorage.getItem('seva_user_phone') || '+91 '
-    } catch {
-      return '+91 '
-    }
-  })
-  const [smsLang, setSmsLang] = useState<AdvisoryLanguage>('en')
-  const [smsTemplate, setSmsTemplate] = useState<MessageTemplateType>('crop_health')
-  const [sendingSms, setSendingSms] = useState(false)
-  const [smsSuccess, setSmsSuccess] = useState('')
-  const [smsFallbackInfo, setSmsFallbackInfo] = useState<{ note: string; smsUri: string; waUri: string; preview: string } | null>(null)
-  const [copiedSms, setCopiedSms] = useState(false)
+  const [smtpConfig] = useState(getStoredSmtpConfig)
+  const [mailServerConfig] = useState<MailServerConfig>(getStoredMailServerConfig)
   const [historyList, setHistoryList] = useState<ReportHistoryEntry[]>([])
   const [downloading, setDownloading] = useState<'pdf' | 'doc' | 'dossier' | 'json' | 'md' | 'zip' | 'images' | ''>('')
   const [exportFormat, setExportFormat] = useState<'html' | 'pdf' | 'doc' | 'json' | 'md' | 'zip'>('pdf')
@@ -399,7 +362,10 @@ function ReportPanelInner({ farm }: { farm: ReportFarm }) {
       setErr('Please enter a valid email address (e.g. you@gmail.com).')
       return
     }
-    const current = reports[previewLang]
+    const generatedEntries = selectedLangs
+      .map(l => reports[l])
+      .filter((r): r is { html: string; data: unknown; id: string; lang: ReportLang } => Boolean(r))
+    const current = reports[previewLang] || generatedEntries[0]
     if (!current) {
       setErr('Please generate the report before sending via email.')
       return
@@ -416,7 +382,24 @@ function ReportPanelInner({ farm }: { farm: ReportFarm }) {
 
       const ext = exportFormat === 'pdf' ? 'pdf' : exportFormat === 'doc' ? 'doc' : exportFormat === 'zip' ? 'zip' : exportFormat === 'json' ? 'json' : exportFormat === 'md' ? 'md' : 'html'
 
-      // 1. Direct Automated Email Delivery (falls back cleanly to .eml/Gmail/mailto on static 405 hosts)
+      // Download selected format locally for the active preview
+      if (exportFormat === 'html') {
+        save(`${baseFilename}_${current.lang.toUpperCase()}.html`, current.html, 'text/html')
+      } else if (exportFormat === 'json') {
+        save(`${baseFilename}_${current.lang.toUpperCase()}.json`, JSON.stringify(current.data, null, 2), 'application/json')
+      } else if (exportFormat === 'md') {
+        save(`${baseFilename}_${current.lang.toUpperCase()}.md`, generateMarkdownDossier(), 'text/markdown;charset=utf-8')
+      }
+
+      // Build one attachment per selected language (EN / HI / TE)
+      const multiReports = generatedEntries.map(rep => ({
+        lang: rep.lang,
+        format: ext,
+        filename: `${baseFilename}_${rep.lang.toUpperCase()}.${ext}`,
+        htmlContent: rep.html,
+      }))
+
+      // 1. Direct Email Delivery (attaches one PDF/file per selected language)
       const directResult = await sendReportDirectToEmail({
         recipientEmail: emailInput,
         farmName: farm.name,
@@ -425,8 +408,9 @@ function ReportPanelInner({ farm }: { farm: ReportFarm }) {
         ndvi: farm.analysis?.ndvi?.mean,
         ndmi: farm.analysis?.ndmi?.mean,
         format: exportFormat,
-        filename: `${baseFilename}.${ext}`,
+        filename: multiReports[0]?.filename || `${baseFilename}.${ext}`,
         htmlContent: current.html,
+        reports: multiReports,
         senderName: who.name || 'SEVA·GIS Earth Intelligence',
         smtpConfig,
         mailServerConfig,
@@ -448,7 +432,7 @@ function ReportPanelInner({ farm }: { farm: ReportFarm }) {
           areaHa: farm.area,
           ndvi: farm.analysis?.ndvi?.mean,
           ndmi: farm.analysis?.ndmi?.mean,
-          filename: `${baseFilename}.${ext}`,
+          filename: multiReports[0]?.filename || `${baseFilename}.${ext}`,
           htmlContent: current.html,
           senderName: who.name || 'SEVA·GIS',
           downloadEml: false,
@@ -463,7 +447,7 @@ function ReportPanelInner({ farm }: { farm: ReportFarm }) {
           areaHa: farm.area,
           ndvi: farm.analysis?.ndvi?.mean,
           ndmi: farm.analysis?.ndmi?.mean,
-          filename: `${baseFilename}.${ext}`,
+          filename: multiReports[0]?.filename || `${baseFilename}.${ext}`,
           htmlContent: current.html,
         }).catch(() => {})
       }
@@ -472,42 +456,6 @@ function ReportPanelInner({ farm }: { farm: ReportFarm }) {
       setErr(err?.message || 'Could not dispatch report email. Please check your network.')
     } finally {
       setSendingEmail(false)
-    }
-  }
-
-  const handleSendSms = async (e?: React.FormEvent) => {
-    e?.preventDefault?.()
-    const cleanNum = cleanPhoneNumber(smsPhoneInput)
-    if (!cleanNum || cleanNum.length < 8) {
-      setErr('Please enter a valid mobile number with country code (e.g. +91 9876543210).')
-      return
-    }
-
-    setSendingSms(true)
-    setSmsSuccess('')
-    setSmsFallbackInfo(null)
-    setErr('')
-
-    const messageText = generateAdvisoryMessage(farm as any, smsTemplate, smsLang)
-    const fallbackSmsUri = getNativeSmsUri(cleanNum, messageText)
-    const fallbackWhatsAppUri = getWhatsAppUri(cleanNum, messageText)
-
-    try {
-      localStorage.setItem('seva_user_phone', smsPhoneInput)
-      const res = await sendViaOpenSmsGateway(openSmsConfig, cleanNum, messageText)
-      setSmsSuccess(`SMS alert dispatched to ${cleanNum} via Android SIM gateway! (${res.message})`)
-    } catch (err: any) {
-      const note = err instanceof OpenSmsGatewayError
-        ? err.message
-        : (err?.message || 'OpenSMS gateway unavailable on this network.')
-      setSmsFallbackInfo({
-        note,
-        smsUri: err instanceof OpenSmsGatewayError ? err.fallbackSmsUri : fallbackSmsUri,
-        waUri: err instanceof OpenSmsGatewayError ? err.fallbackWhatsAppUri : fallbackWhatsAppUri,
-        preview: messageText,
-      })
-    } finally {
-      setSendingSms(false)
     }
   }
 
@@ -867,369 +815,111 @@ function ReportPanelInner({ farm }: { farm: ReportFarm }) {
 
           {err && <p className="rp-err">{err}</p>}
 
-          {/* Automated Direct Dispatch Console (Email & SMS) */}
+          {/* Streamlined Multi-Language Email Delivery */}
           {hasReports && curReport && (
             <div className="rp-email-box" style={{ background: '#f8fafc', border: '1.5px solid #10b981', borderRadius: '14px', padding: '18px', marginTop: '16px', boxShadow: '0 4px 16px rgba(0,0,0,0.04)' }}>
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '12px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '12px', flexWrap: 'wrap', gap: 8 }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontWeight: 700, fontSize: '14.5px', color: '#0f172a' }}>
-                  <Sparkles size={18} color="#059669" />
-                  <span>Automated Direct Dispatch Console</span>
+                  <Mail size={18} color="#059669" />
+                  <span>{t('rp.emailTitle', 'Send Report to Your Email')}</span>
                 </div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                  <button
-                    type="button"
-                    onClick={() => setShowGatewayConfig(!showGatewayConfig)}
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: '4px',
-                      fontSize: '11.5px',
-                      color: '#475569',
-                      background: '#ffffff',
-                      border: '1px solid #cbd5e1',
-                      padding: '3px 8px',
-                      borderRadius: '6px',
-                      cursor: 'pointer',
-                      fontWeight: 600
-                    }}
-                  >
-                    <Settings size={12} />
-                    <span>Gateway Settings</span>
-                  </button>
-                  <span style={{ fontSize: '11px', background: '#ecfdf5', color: '#047857', border: '1px solid #a7f3d0', padding: '2px 8px', borderRadius: '999px', fontWeight: 600 }}>
-                    ● 100% Automated
-                  </span>
-                </div>
+                <span style={{ fontSize: '11.5px', background: '#ecfdf5', color: '#047857', border: '1px solid #a7f3d0', padding: '3px 10px', borderRadius: '999px', fontWeight: 700 }}>
+                  {selectedLangs.map(l => l.toUpperCase()).join(' + ')} ({selectedLangs.length} {selectedLangs.length === 1 ? 'file' : 'files'})
+                </span>
               </div>
 
-              {/* Channel Selector: Email vs SMS */}
-              <div style={{ display: 'flex', gap: '8px', marginBottom: '14px', background: '#e2e8f0', padding: '3px', borderRadius: '8px' }}>
+              <form onSubmit={handleSendEmail} style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1.4fr) minmax(0, 1fr)', gap: '10px' }}>
+                  <div>
+                    <label style={{ display: 'block', marginBottom: '5px', fontSize: '12px', fontWeight: 700, color: '#1e293b' }}>
+                      {t('rp.emailLabel', 'Recipient Email Address')}
+                    </label>
+                    <input
+                      type="email"
+                      placeholder="you@gmail.com"
+                      value={emailInput}
+                      onChange={e => setEmailInput(e.target.value)}
+                      style={{
+                        width: '100%',
+                        boxSizing: 'border-box',
+                        padding: '10px 14px',
+                        borderRadius: '8px',
+                        border: '1.5px solid #10b981',
+                        fontSize: '13.5px',
+                        background: '#ffffff',
+                        color: '#0f172a',
+                        outline: 'none',
+                        boxShadow: '0 1px 3px rgba(0,0,0,0.06)'
+                      }}
+                    />
+                  </div>
+                  <div>
+                    <label style={{ display: 'block', marginBottom: '5px', fontSize: '12px', fontWeight: 700, color: '#1e293b' }}>
+                      {t('rp.formatLabel', 'Report Format')}
+                    </label>
+                    <select
+                      value={exportFormat}
+                      onChange={e => setExportFormat(e.target.value as any)}
+                      style={{
+                        width: '100%',
+                        padding: '10px 12px',
+                        borderRadius: '8px',
+                        border: '1.5px solid #10b981',
+                        fontSize: '13px',
+                        background: '#ffffff',
+                        color: '#0f172a',
+                        outline: 'none',
+                        cursor: 'pointer',
+                        fontWeight: 600,
+                        height: '42px'
+                      }}
+                    >
+                      <option value="pdf">Print-Ready PDF (.pdf)</option>
+                      <option value="html">HTML Interactive Dossier (.html)</option>
+                      <option value="doc">Word Document (.doc)</option>
+                      <option value="zip">Complete Bundle (.zip)</option>
+                      <option value="json">Analytical JSON (.json)</option>
+                      <option value="md">Markdown README (.md)</option>
+                    </select>
+                  </div>
+                </div>
+
                 <button
-                  type="button"
-                  onClick={() => setDispatchChannel('email')}
+                  type="submit"
+                  className="primary"
+                  disabled={sendingEmail}
                   style={{
-                    flex: 1,
+                    width: '100%',
+                    justifyContent: 'center',
+                    padding: '12px 18px',
+                    fontSize: '14px',
+                    fontWeight: 700,
+                    background: 'linear-gradient(135deg, #059669 0%, #10b981 100%)',
+                    border: 'none',
+                    borderRadius: '8px',
+                    color: '#ffffff',
+                    cursor: sendingEmail ? 'not-allowed' : 'pointer',
                     display: 'flex',
                     alignItems: 'center',
-                    justifyContent: 'center',
-                    gap: '6px',
-                    padding: '8px 12px',
-                    borderRadius: '6px',
-                    fontSize: '13px',
-                    fontWeight: 700,
-                    border: 'none',
-                    cursor: 'pointer',
-                    background: dispatchChannel === 'email' ? '#ffffff' : 'transparent',
-                    color: dispatchChannel === 'email' ? '#047857' : '#64748b',
-                    boxShadow: dispatchChannel === 'email' ? '0 1px 3px rgba(0,0,0,0.1)' : 'none',
-                    transition: 'all 0.15s ease'
+                    gap: '8px',
+                    boxShadow: '0 4px 12px rgba(16,185,129,0.25)'
                   }}
                 >
-                  <Mail size={15} color={dispatchChannel === 'email' ? '#059669' : '#64748b'} />
-                  <span>Send to Email Inbox Directly</span>
+                  {sendingEmail ? (
+                    <>
+                      <RefreshCw size={16} className="animate-spin" />
+                      <span>{t('rp.sendingEmail', 'Sending Report to Your Inbox...')}</span>
+                    </>
+                  ) : (
+                    <>
+                      <Send size={16} />
+                      <span>
+                        {t('rp.sendEmailBtn', 'Email Report')} ({selectedLangs.map(l => l.toUpperCase()).join(', ')} · {exportFormat.toUpperCase()})
+                      </span>
+                    </>
+                  )}
                 </button>
-                <button
-                  type="button"
-                  onClick={() => setDispatchChannel('sms')}
-                  style={{
-                    flex: 1,
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    gap: '6px',
-                    padding: '8px 12px',
-                    borderRadius: '6px',
-                    fontSize: '13px',
-                    fontWeight: 700,
-                    border: 'none',
-                    cursor: 'pointer',
-                    background: dispatchChannel === 'sms' ? '#ffffff' : 'transparent',
-                    color: dispatchChannel === 'sms' ? '#0284c7' : '#64748b',
-                    boxShadow: dispatchChannel === 'sms' ? '0 1px 3px rgba(0,0,0,0.1)' : 'none',
-                    transition: 'all 0.15s ease'
-                  }}
-                >
-                  <Smartphone size={15} color={dispatchChannel === 'sms' ? '#0284c7' : '#64748b'} />
-                  <span>Send SMS to Mobile Directly</span>
-                </button>
-              </div>
-
-              {/* 1. Direct Email Dispatch Tab */}
-              {dispatchChannel === 'email' && (
-                <form onSubmit={handleSendEmail} style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-                  <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1.4fr) minmax(0, 1fr)', gap: '10px' }}>
-                    <div>
-                      <label style={{ display: 'block', marginBottom: '5px', fontSize: '12px', fontWeight: 700, color: '#1e293b' }}>Recipient Email Address</label>
-                      <input
-                        type="email"
-                        placeholder="akshitvinay4636@gmail.com"
-                        value={emailInput}
-                        onChange={e => setEmailInput(e.target.value)}
-                        style={{
-                          width: '100%',
-                          boxSizing: 'border-box',
-                          padding: '10px 14px',
-                          borderRadius: '8px',
-                          border: '1.5px solid #10b981',
-                          fontSize: '13.5px',
-                          background: '#ffffff',
-                          color: '#0f172a',
-                          outline: 'none',
-                          boxShadow: '0 1px 3px rgba(0,0,0,0.06)'
-                        }}
-                      />
-                    </div>
-                    <div>
-                      <label style={{ display: 'block', marginBottom: '5px', fontSize: '12px', fontWeight: 700, color: '#1e293b' }}>Report Attachment</label>
-                      <select
-                        value={exportFormat}
-                        onChange={e => setExportFormat(e.target.value as any)}
-                        style={{
-                          width: '100%',
-                          padding: '10px 12px',
-                          borderRadius: '8px',
-                          border: '1.5px solid #10b981',
-                          fontSize: '13px',
-                          background: '#ffffff',
-                          color: '#0f172a',
-                          outline: 'none',
-                          cursor: 'pointer',
-                          fontWeight: 600,
-                          height: '42px'
-                        }}
-                      >
-                        <option value="pdf">Print-Ready PDF (.pdf)</option>
-                        <option value="html">HTML Interactive Dossier (.html)</option>
-                        <option value="doc">Word Document (.doc)</option>
-                        <option value="zip">Complete Bundle (.zip)</option>
-                        <option value="json">Analytical JSON (.json)</option>
-                        <option value="md">Markdown README (.md)</option>
-                      </select>
-                    </div>
-                  </div>
-
-                  <button
-                    type="submit"
-                    className="primary"
-                    disabled={sendingEmail}
-                    style={{
-                      width: '100%',
-                      justifyContent: 'center',
-                      padding: '12px 18px',
-                      fontSize: '14px',
-                      fontWeight: 700,
-                      background: 'linear-gradient(135deg, #059669 0%, #10b981 100%)',
-                      border: 'none',
-                      borderRadius: '8px',
-                      color: '#ffffff',
-                      cursor: sendingEmail ? 'not-allowed' : 'pointer',
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: '8px',
-                      boxShadow: '0 4px 12px rgba(16,185,129,0.25)'
-                    }}
-                  >
-                    {sendingEmail ? (
-                      <>
-                        <RefreshCw size={16} className="animate-spin" />
-                        <span>Transmitting Report Directly to Your Inbox...</span>
-                      </>
-                    ) : (
-                      <>
-                        <Send size={16} />
-                        <span>Send Report Directly to My Email Now ({exportFormat.toUpperCase()})</span>
-                      </>
-                    )}
-                  </button>
-                </form>
-              )}
-
-              {/* 2. Direct Mobile SMS Dispatch Tab */}
-              {dispatchChannel === 'sms' && (
-                <form onSubmit={handleSendSms} style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-                  <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1.2fr) minmax(0, 0.9fr) minmax(0, 0.9fr)', gap: '10px' }}>
-                    <div>
-                      <label style={{ display: 'block', marginBottom: '5px', fontSize: '12px', fontWeight: 700, color: '#1e293b' }}>Mobile Number</label>
-                      <input
-                        type="tel"
-                        placeholder="+91 9876543210"
-                        value={smsPhoneInput}
-                        onChange={e => setSmsPhoneInput(e.target.value)}
-                        style={{
-                          width: '100%',
-                          boxSizing: 'border-box',
-                          padding: '10px 14px',
-                          borderRadius: '8px',
-                          border: '1.5px solid #0284c7',
-                          fontSize: '13.5px',
-                          background: '#ffffff',
-                          color: '#0f172a',
-                          outline: 'none',
-                          boxShadow: '0 1px 3px rgba(0,0,0,0.06)'
-                        }}
-                      />
-                    </div>
-                    <div>
-                      <label style={{ display: 'block', marginBottom: '5px', fontSize: '12px', fontWeight: 700, color: '#1e293b' }}>Language</label>
-                      <select
-                        value={smsLang}
-                        onChange={e => setSmsLang(e.target.value as any)}
-                        style={{
-                          width: '100%',
-                          padding: '10px 10px',
-                          borderRadius: '8px',
-                          border: '1.5px solid #0284c7',
-                          fontSize: '13px',
-                          background: '#ffffff',
-                          color: '#0f172a',
-                          outline: 'none',
-                          cursor: 'pointer',
-                          fontWeight: 600,
-                          height: '42px'
-                        }}
-                      >
-                        <option value="en">English (EN)</option>
-                        <option value="te">తెలుగు Telugu (TE)</option>
-                        <option value="hi">हिन्दी Hindi (HI)</option>
-                      </select>
-                    </div>
-                    <div>
-                      <label style={{ display: 'block', marginBottom: '5px', fontSize: '12px', fontWeight: 700, color: '#1e293b' }}>Advisory Type</label>
-                      <select
-                        value={smsTemplate}
-                        onChange={e => setSmsTemplate(e.target.value as any)}
-                        style={{
-                          width: '100%',
-                          padding: '10px 10px',
-                          borderRadius: '8px',
-                          border: '1.5px solid #0284c7',
-                          fontSize: '13px',
-                          background: '#ffffff',
-                          color: '#0f172a',
-                          outline: 'none',
-                          cursor: 'pointer',
-                          fontWeight: 600,
-                          height: '42px'
-                        }}
-                      >
-                        <option value="crop_health">🌾 Crop Health</option>
-                        <option value="irrigation">💧 Irrigation</option>
-                        <option value="weather_alert">🌦️ Weather Alert</option>
-                        <option value="pmfby_claim">🛡️ PMFBY Insurance</option>
-                      </select>
-                    </div>
-                  </div>
-
-                  {/* Live SMS Text Preview Box */}
-                  <div style={{ background: '#f0f9ff', border: '1px solid #bae6fd', borderRadius: '8px', padding: '10px 14px', fontSize: '12px', color: '#0369a1', fontFamily: 'monospace', whiteSpace: 'pre-wrap', lineHeight: 1.45 }}>
-                    {generateAdvisoryMessage(farm as any, smsTemplate, smsLang)}
-                  </div>
-
-                  <button
-                    type="submit"
-                    className="primary"
-                    disabled={sendingSms}
-                    style={{
-                      width: '100%',
-                      justifyContent: 'center',
-                      padding: '12px 18px',
-                      fontSize: '14px',
-                      fontWeight: 700,
-                      background: 'linear-gradient(135deg, #0284c7 0%, #0ea5e9 100%)',
-                      border: 'none',
-                      borderRadius: '8px',
-                      color: '#ffffff',
-                      cursor: sendingSms ? 'not-allowed' : 'pointer',
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: '8px',
-                      boxShadow: '0 4px 12px rgba(14,165,233,0.25)'
-                    }}
-                  >
-                    {sendingSms ? (
-                      <>
-                        <RefreshCw size={16} className="animate-spin" />
-                        <span>Connecting to OpenSMS Android Gateway...</span>
-                      </>
-                    ) : (
-                      <>
-                        <Send size={16} />
-                        <span>Send Automatic SMS to Mobile Now</span>
-                      </>
-                    )}
-                  </button>
-
-                  {/* Always-Available Direct Device SMS, WhatsApp & Copy Buttons */}
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: '8px' }}>
-                    <a
-                      href={getNativeSmsUri(cleanPhoneNumber(smsPhoneInput) || '', generateAdvisoryMessage(farm as any, smsTemplate, smsLang))}
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        gap: '6px',
-                        padding: '9px 12px',
-                        borderRadius: '8px',
-                        background: '#0f172a',
-                        color: '#ffffff',
-                        fontSize: '12.5px',
-                        fontWeight: 700,
-                        textDecoration: 'none'
-                      }}
-                    >
-                      <Smartphone size={14} />
-                      <span>Phone SMS App</span>
-                    </a>
-                    <a
-                      href={getWhatsAppUri(cleanPhoneNumber(smsPhoneInput) || '', generateAdvisoryMessage(farm as any, smsTemplate, smsLang))}
-                      target="_blank"
-                      rel="noreferrer"
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        gap: '6px',
-                        padding: '9px 12px',
-                        borderRadius: '8px',
-                        background: '#16a34a',
-                        color: '#ffffff',
-                        fontSize: '12.5px',
-                        fontWeight: 700,
-                        textDecoration: 'none'
-                      }}
-                    >
-                      <ExternalLink size={14} />
-                      <span>Send via WhatsApp</span>
-                    </a>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const txt = generateAdvisoryMessage(farm as any, smsTemplate, smsLang)
-                        navigator.clipboard?.writeText(txt).catch(() => {})
-                        setCopiedSms(true)
-                        setTimeout(() => setCopiedSms(false), 2500)
-                      }}
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        gap: '6px',
-                        padding: '9px 12px',
-                        borderRadius: '8px',
-                        background: '#f1f5f9',
-                        color: '#1e293b',
-                        border: '1px solid #cbd5e1',
-                        fontSize: '12.5px',
-                        fontWeight: 700,
-                        cursor: 'pointer'
-                      }}
-                    >
-                      <CheckCircle2 size={14} color={copiedSms ? '#16a34a' : '#64748b'} />
-                      <span>{copiedSms ? 'Copied SMS!' : 'Copy Advisory'}</span>
-                    </button>
-                  </div>
-                </form>
-              )}
+              </form>
 
               {/* Delivery Feedback Badges */}
               {emailSuccess && (
@@ -1239,237 +929,8 @@ function ReportPanelInner({ farm }: { farm: ReportFarm }) {
                     <strong>{emailSuccess}</strong>
                     <div style={{ fontSize: '11.5px', color: '#065f46', marginTop: '2px' }}>
                       {emailDeliveredDirectly
-                        ? 'Transmitted directly via server mail relay.'
-                        : 'Ready to send directly via Gmail Web, Phone Mail App, or .eml bundle below.'}
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              {smsFallbackInfo && (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', color: '#92400e', fontSize: '12.5px', marginTop: '14px', background: '#fffbeb', padding: '12px 16px', borderRadius: '10px', border: '1.5px solid #f59e0b' }}>
-                  <div>
-                    <strong>OpenSMS LAN Gateway Unavailable — Use Instant Direct Send:</strong>
-                    <div style={{ fontSize: '11.5px', color: '#78350f', marginTop: '3px' }}>{smsFallbackInfo.note}</div>
-                  </div>
-                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
-                    <a
-                      href={smsFallbackInfo.smsUri}
-                      style={{ background: '#0284c7', color: '#ffffff', padding: '8px 14px', borderRadius: '7px', fontWeight: 700, fontSize: '12px', textDecoration: 'none' }}
-                    >
-                      Launch Phone SMS App →
-                    </a>
-                    <a
-                      href={smsFallbackInfo.waUri}
-                      target="_blank"
-                      rel="noreferrer"
-                      style={{ background: '#16a34a', color: '#ffffff', padding: '8px 14px', borderRadius: '7px', fontWeight: 700, fontSize: '12px', textDecoration: 'none' }}
-                    >
-                      Send via WhatsApp →
-                    </a>
-                  </div>
-                </div>
-              )}
-
-              {smsSuccess && (
-                <div style={{ display: 'flex', alignItems: 'flex-start', gap: '10px', color: '#0369a1', fontSize: '13px', marginTop: '14px', background: '#f0f9ff', padding: '12px 16px', borderRadius: '10px', border: '1.5px solid #0284c7' }}>
-                  <CheckCircle2 size={18} style={{ marginTop: 2, flexShrink: 0 }} />
-                  <div>
-                    <strong>{smsSuccess}</strong>
-                    <div style={{ fontSize: '11.5px', color: '#0284c7', marginTop: '2px' }}>
-                      Delivered through OpenSMS Android SIM gateway without manual phone interaction.
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              {/* Gateway & Self-Hosted Open-Source Mail Stack Settings Drawer */}
-              {showGatewayConfig && (
-                <div style={{ marginTop: '14px', background: '#ffffff', border: '1px solid #cbd5e1', borderRadius: '10px', padding: '14px' }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', marginBottom: '10px', flexWrap: 'wrap' }}>
-                    <div style={{ fontSize: '12.5px', fontWeight: 700, color: '#0f172a' }}>
-                      ⚙️ Self-Hosted &amp; Open-Source Mail + OpenSMS Gateway Settings
-                    </div>
-                    <span style={{ fontSize: '11px', color: '#047857', background: '#ecfdf5', border: '1px solid #a7f3d0', padding: '2px 8px', borderRadius: '999px', fontWeight: 600 }}>
-                      {MAIL_SERVER_PRESETS[mailServerConfig.backend]?.protocol || 'Auto Relay'}
-                    </span>
-                  </div>
-
-                  <div style={{ marginBottom: '10px', fontSize: '12px' }}>
-                    <label style={{ display: 'block', fontWeight: 600, color: '#475569', marginBottom: '4px' }}>Mail Stack Backend (fixes static-host HTTP 405)</label>
-                    <select
-                      value={mailServerConfig.backend}
-                      onChange={e => {
-                        const preset = e.target.value as MailBackendPreset
-                        const meta = MAIL_SERVER_PRESETS[preset]
-                        const updated = saveStoredMailServerConfig({ backend: preset })
-                        setMailServerConfig(updated)
-                        if (preset === 'gmail-smtp' && !smtpConfig.host) {
-                          const s = { ...smtpConfig, host: 'smtp.gmail.com', port: 587, secure: false }
-                          setSmtpConfig(s)
-                          saveStoredSmtpConfig(s)
-                        } else if ((preset === 'docker-mailserver' || preset === 'mailcow' || preset === 'eigen') && !smtpConfig.port) {
-                          const s = { ...smtpConfig, port: meta.defaultPort }
-                          setSmtpConfig(s)
-                          saveStoredSmtpConfig(s)
-                        }
-                      }}
-                      style={{ width: '100%', padding: '7px 10px', borderRadius: '6px', border: '1px solid #cbd5e1', background: '#f8fafc', fontWeight: 600 }}
-                    >
-                      {(Object.keys(MAIL_SERVER_PRESETS) as MailBackendPreset[]).map(key => (
-                        <option key={key} value={key}>
-                          {MAIL_SERVER_PRESETS[key].label} — {MAIL_SERVER_PRESETS[key].repo}
-                        </option>
-                      ))}
-                    </select>
-                    <div style={{ fontSize: '11px', color: '#64748b', marginTop: '4px' }}>
-                      {MAIL_SERVER_PRESETS[mailServerConfig.backend]?.description}
-                    </div>
-                  </div>
-
-                  {mailServerConfig.backend === 'stalwart-jmap' && (
-                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px', fontSize: '12px', marginBottom: '10px', background: '#f8fafc', padding: '10px', borderRadius: '8px', border: '1px solid #e2e8f0' }}>
-                      <div style={{ gridColumn: '1 / -1' }}>
-                        <label style={{ display: 'block', fontWeight: 600, color: '#475569', marginBottom: '4px' }}>Stalwart JMAP Session URL</label>
-                        <input
-                          type="url"
-                          placeholder="https://mail.yourdomain.com/.well-known/jmap"
-                          value={mailServerConfig.jmapUrl}
-                          onChange={e => setMailServerConfig(saveStoredMailServerConfig({ jmapUrl: e.target.value }))}
-                          style={{ width: '100%', padding: '6px 10px', borderRadius: '6px', border: '1px solid #cbd5e1' }}
-                        />
-                      </div>
-                      <div>
-                        <label style={{ display: 'block', fontWeight: 600, color: '#475569', marginBottom: '4px' }}>JMAP User Email</label>
-                        <input
-                          type="text"
-                          placeholder="reports@yourdomain.com"
-                          value={mailServerConfig.jmapUser}
-                          onChange={e => setMailServerConfig(saveStoredMailServerConfig({ jmapUser: e.target.value }))}
-                          style={{ width: '100%', padding: '6px 10px', borderRadius: '6px', border: '1px solid #cbd5e1' }}
-                        />
-                      </div>
-                      <div>
-                        <label style={{ display: 'block', fontWeight: 600, color: '#475569', marginBottom: '4px' }}>JMAP Bearer Token / Password</label>
-                        <input
-                          type="password"
-                          placeholder="App token or password"
-                          value={mailServerConfig.jmapPass}
-                          onChange={e => setMailServerConfig(saveStoredMailServerConfig({ jmapPass: e.target.value }))}
-                          style={{ width: '100%', padding: '6px 10px', borderRadius: '6px', border: '1px solid #cbd5e1' }}
-                        />
-                      </div>
-                    </div>
-                  )}
-
-                  {mailServerConfig.backend === 'mailflare-worker' && (
-                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px', fontSize: '12px', marginBottom: '10px', background: '#f8fafc', padding: '10px', borderRadius: '8px', border: '1px solid #e2e8f0' }}>
-                      <div>
-                        <label style={{ display: 'block', fontWeight: 600, color: '#475569', marginBottom: '4px' }}>Cloudflare Worker URL (Mailflare pattern)</label>
-                        <input
-                          type="url"
-                          placeholder="https://seva-gis-mail-worker.workers.dev"
-                          value={mailServerConfig.workerUrl}
-                          onChange={e => setMailServerConfig(saveStoredMailServerConfig({ workerUrl: e.target.value }))}
-                          style={{ width: '100%', padding: '6px 10px', borderRadius: '6px', border: '1px solid #cbd5e1' }}
-                        />
-                      </div>
-                      <div>
-                        <label style={{ display: 'block', fontWeight: 600, color: '#475569', marginBottom: '4px' }}>Worker Bearer Token (Optional)</label>
-                        <input
-                          type="password"
-                          placeholder="WORKER_SHARED_SECRET"
-                          value={mailServerConfig.workerToken}
-                          onChange={e => setMailServerConfig(saveStoredMailServerConfig({ workerToken: e.target.value }))}
-                          style={{ width: '100%', padding: '6px 10px', borderRadius: '6px', border: '1px solid #cbd5e1' }}
-                        />
-                      </div>
-                    </div>
-                  )}
-
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px', fontSize: '12px' }}>
-                    <div>
-                      <label style={{ display: 'block', fontWeight: 600, color: '#475569', marginBottom: '4px' }}>SMTP Host (Docker-Mailserver / Mailcow / Eigen / Gmail)</label>
-                      <input
-                        type="text"
-                        placeholder={MAIL_SERVER_PRESETS[mailServerConfig.backend]?.defaultHostHint || 'smtp.gmail.com'}
-                        value={smtpConfig.host}
-                        onChange={e => {
-                          const updated = { ...smtpConfig, host: e.target.value }
-                          setSmtpConfig(updated)
-                          saveStoredSmtpConfig(updated)
-                        }}
-                        style={{ width: '100%', padding: '6px 10px', borderRadius: '6px', border: '1px solid #cbd5e1' }}
-                      />
-                    </div>
-                    <div>
-                      <label style={{ display: 'block', fontWeight: 600, color: '#475569', marginBottom: '4px' }}>SMTP User / Sender Email</label>
-                      <input
-                        type="text"
-                        placeholder="your_email@gmail.com"
-                        value={smtpConfig.user}
-                        onChange={e => {
-                          const updated = { ...smtpConfig, user: e.target.value }
-                          setSmtpConfig(updated)
-                          saveStoredSmtpConfig(updated)
-                        }}
-                        style={{ width: '100%', padding: '6px 10px', borderRadius: '6px', border: '1px solid #cbd5e1' }}
-                      />
-                    </div>
-                    <div>
-                      <label style={{ display: 'block', fontWeight: 600, color: '#475569', marginBottom: '4px' }}>SMTP Password / App Password</label>
-                      <input
-                        type="password"
-                        placeholder="App Password or SMTP secret"
-                        value={smtpConfig.pass}
-                        onChange={e => {
-                          const updated = { ...smtpConfig, pass: e.target.value }
-                          setSmtpConfig(updated)
-                          saveStoredSmtpConfig(updated)
-                        }}
-                        style={{ width: '100%', padding: '6px 10px', borderRadius: '6px', border: '1px solid #cbd5e1' }}
-                      />
-                    </div>
-                    <div>
-                      <label style={{ display: 'block', fontWeight: 600, color: '#475569', marginBottom: '4px' }}>Custom Relay URL (Optional Self-Hosted Docker)</label>
-                      <input
-                        type="url"
-                        placeholder="https://seva-gis.vercel.app/api/send-report"
-                        value={mailServerConfig.relayUrl}
-                        onChange={e => setMailServerConfig(saveStoredMailServerConfig({ relayUrl: e.target.value }))}
-                        style={{ width: '100%', padding: '6px 10px', borderRadius: '6px', border: '1px solid #cbd5e1' }}
-                      />
-                    </div>
-                    <div style={{ gridColumn: '1 / -1' }}>
-                      <label style={{ display: 'block', fontWeight: 600, color: '#475569', marginBottom: '4px' }}>OpenSMS Device / HTTPS Tunnel URL</label>
-                      <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
-                        <input
-                          type="text"
-                          placeholder="http://127.0.0.1:9292/sms/ or https://sms-tunnel.yourdomain.com/sms/"
-                          value={openSmsConfig.serverUrl}
-                          onChange={e => {
-                            const updated = { ...openSmsConfig, serverUrl: e.target.value }
-                            setOpenSmsConfig(updated)
-                            saveStoredOpenSmsConfig(updated)
-                            setOpenSmsProbe('')
-                          }}
-                          style={{ flex: 1, padding: '6px 10px', borderRadius: '6px', border: '1px solid #cbd5e1' }}
-                        />
-                        <button
-                          type="button"
-                          onClick={async () => {
-                            setOpenSmsProbe('Checking OpenSMS...')
-                            const res = await probeOpenSmsGateway(openSmsConfig)
-                            setOpenSmsProbe(res.hint)
-                          }}
-                          style={{ padding: '6px 10px', borderRadius: '6px', border: '1px solid #0284c7', background: '#f0f9ff', color: '#0369a1', fontWeight: 600, cursor: 'pointer', whiteSpace: 'nowrap' }}
-                        >
-                          Test OpenSMS
-                        </button>
-                      </div>
-                      {openSmsProbe && (
-                        <div style={{ fontSize: '11px', color: '#475569', marginTop: '4px' }}>{openSmsProbe}</div>
-                      )}
+                        ? t('rp.emailDirectOk', 'Transmitted directly via server mail relay.')
+                        : t('rp.emailFallbackOk', 'Ready to send directly via Gmail Web, Phone Mail App, or .eml bundle below.')}
                     </div>
                   </div>
                 </div>

@@ -1,5 +1,6 @@
 import { INDICATORS, byId, renderLayer, type Grid } from './lib/indicators'
-import { farmBBox, farmRing, irrigationAdvice, constructionSuitability, type Analysis, type Candle } from './lib/seva'
+import { farmBBox, farmRing, type Analysis, type Candle } from './lib/seva'
+import { fetchSoil, fetchWeather, textureClass, type Soil, type Weather } from './lib/agro'
 import { areaHa } from './lib/geo'
 import { makeView as reportMakeView } from './lib/reportView'
 import { logoMark as logoUrl } from './assets/brand'
@@ -283,7 +284,8 @@ function render2dCartographicMap(
   ring: [number, number][],
   layerContent: string,
   legendInner: string,
-  sourceCredit: string
+  sourceCredit: string,
+  opts?: { legendW?: number; legendH?: number }
 ) {
   const W = 720, H = 460
   const cx = (v.bbox[0] + v.bbox[2]) / 2, cy = (v.bbox[1] + v.bbox[3]) / 2
@@ -315,6 +317,24 @@ function render2dCartographicMap(
   const scalePx = Math.min(130, scaleDistM / v.mpp)
   const clipId = `cart-clip-${figNum.replace(/[^a-zA-Z0-9]/g, '_')}`
 
+  // Split very long titles across 2 lines cleanly so text never exceeds its white box
+  const rawTitle = String(title || '').trim()
+  let line1 = rawTitle
+  let line2 = ''
+  if (rawTitle.length > 48) {
+    const mid = rawTitle.lastIndexOf(' ', 48)
+    if (mid > 16) {
+      line1 = rawTitle.slice(0, mid)
+      line2 = rawTitle.slice(mid + 1)
+    }
+  }
+  const longestLine = Math.max(line1.length, line2.length, figNum.length + 6)
+  const titleW = Math.min(W - 130, Math.max(250, Math.round(longestLine * 6.1 + 36)))
+  const titleH = line2 ? 48 : 38
+
+  const legW = opts?.legendW ?? 220
+  const legH = opts?.legendH ?? 94
+
   // Precise projected pixel bounding box of AOI
   const pxPts = ring.map(p => v.px(p[0], p[1]))
   const minX = Math.min(...pxPts.map(p => p[0])) + 18
@@ -326,47 +346,42 @@ function render2dCartographicMap(
   const rightClearance = Math.max(0, (W - 18) - maxX)
   const topClearance = Math.max(0, minY - 18)
 
-  // Title box (260 x 36) positioning with collision avoidance
-  let titleX = 26, titleY = 26
-  if (minX < 26 + 265 && minY < 26 + 40) {
-    if (rightClearance >= 270 && topClearance >= 40) {
-      titleX = W - 260 - 68
-      titleY = 26
+  // Title plaque positioning inside top white container
+  let titleX = 26, titleY = 24
+  if (minX < 26 + titleW && minY < 24 + titleH + 6) {
+    if (rightClearance >= titleW + 64 && topClearance >= titleH + 6) {
+      titleX = Math.max(26, W - titleW - 72)
+      titleY = 24
     } else {
-      titleX = Math.max(26, Math.min(W - 270, (W - 260) / 2))
-      titleY = 10
+      titleX = 26
+      titleY = 22
     }
   }
 
-  // Compass Rose North Arrow (36 x 36)
-  let northX = W - 68, northY = 26
-  if (maxX > W - 72 && minY < 66) {
-    if (leftClearance >= 50 && titleX > 80) {
-      northX = 26; northY = 26
-    } else {
-      northX = W - 56; northY = 8
-    }
+  // Compass Rose North Arrow (white circle + square plaque backing)
+  let northX = W - 68, northY = 24
+  if (maxX > W - 74 && minY < 68 && leftClearance >= 54 && titleX > 76) {
+    northX = 26
+    northY = 24
   }
 
-  // Legend box (200 x 85)
-  let legendX = W - 225, legendY = H - 110
-  if (maxX > W - 230 && maxY > H - 115) {
-    if (leftClearance >= 210) {
-      legendX = 26
-      legendY = H - 110
-    } else if (topClearance >= 95 && rightClearance >= 210) {
-      legendX = W - 225
-      legendY = 26
-    }
+  // Legend box positioning with guaranteed fit inside H
+  let legendX = W - legW - 24
+  let legendY = H - legH - 24
+  if (maxX > W - legW - 30 && maxY > H - legH - 30 && leftClearance >= legW + 12) {
+    legendX = 26
+    legendY = H - legH - 24
   }
 
-  // Metric Scale Bar (scalePx + 36 x 34)
-  let scaleX = 26, scaleY = H - 62
-  if (legendX === 26) {
-    scaleX = Math.max(W - scalePx - 60, (W - scalePx - 36) / 2)
-  } else if (minX < 26 + scalePx + 40 && maxY > H - 64) {
-    scaleX = Math.max(26, (W - scalePx - 36) / 2)
+  // Metric Scale Bar positioning without overlapping Legend
+  const scaleW = scalePx + 36
+  let scaleX = 26
+  const scaleY = H - 58
+  if (legendX < 26 + scaleW + 16) {
+    scaleX = W - scaleW - 24
   }
+
+  const creditW = Math.min(W - 48, Math.max(240, Math.round(sourceCredit.length * 4.7 + 26)))
 
   return `<svg class="cart-map-svg" viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg">
     <rect width="${W}" height="${H}" fill="#ffffff" stroke="#10231b" stroke-width="2"/>
@@ -384,154 +399,186 @@ function render2dCartographicMap(
       ${layerContent}
     </g>
 
-    <!-- Title box (collision-aware placement) -->
+    <!-- Title plaque (dynamic white container fits Fig No + full title cleanly) -->
     <g transform="translate(${titleX.toFixed(1)}, ${titleY.toFixed(1)})">
-      <rect width="260" height="36" rx="3" fill="#ffffff" fill-opacity="0.95" stroke="#10231b" stroke-width="1.2"/>
-      <text x="130" y="15" text-anchor="middle" font-family="'Times New Roman',serif" font-size="9" font-weight="700" fill="#2d6a4f" letter-spacing="1">${figNum.toUpperCase()}</text>
-      <text x="130" y="29" text-anchor="middle" font-family="'Times New Roman',serif" font-size="11" font-weight="700" fill="#10231b">${esc(title)}</text>
+      <rect width="${titleW}" height="${titleH}" rx="4" fill="#ffffff" fill-opacity="0.97" stroke="#10231b" stroke-width="1.3"/>
+      <text x="${(titleW / 2).toFixed(1)}" y="14" text-anchor="middle" font-family="'Times New Roman',serif" font-size="9" font-weight="800" fill="#15803d" letter-spacing="0.8">${esc(figNum.toUpperCase())}</text>
+      <text x="${(titleW / 2).toFixed(1)}" y="28" text-anchor="middle" font-family="'Times New Roman',serif" font-size="10.5" font-weight="700" fill="#10231b">${esc(line1)}</text>
+      ${line2 ? `<text x="${(titleW / 2).toFixed(1)}" y="41" text-anchor="middle" font-family="'Times New Roman',serif" font-size="10" font-weight="700" fill="#10231b">${esc(line2)}</text>` : ''}
     </g>
 
-    <!-- Compass Rose North Arrow (collision-aware placement) -->
+    <!-- Compass Rose North Arrow on white backing -->
     <g transform="translate(${northX.toFixed(1)}, ${northY.toFixed(1)})">
-      <circle cx="20" cy="20" r="18" fill="#ffffff" stroke="#10231b" stroke-width="1.2"/>
-      <path d="M20 5 L24 20 L20 17 L16 20 Z" fill="#10231b"/>
-      <path d="M20 35 L24 20 L20 23 L16 20 Z" fill="#cad2c5"/>
-      <path d="M5 20 L20 16 L17 20 L20 24 Z" fill="#cad2c5"/>
-      <path d="M35 20 L20 16 L23 20 L20 24 Z" fill="#10231b"/>
-      <text x="20" y="4" text-anchor="middle" font-family="'Times New Roman',serif" font-size="9.5" font-weight="800" fill="#10231b">N</text>
+      <rect x="-2" y="-10" width="44" height="52" rx="4" fill="#ffffff" fill-opacity="0.96" stroke="#10231b" stroke-width="1"/>
+      <circle cx="20" cy="20" r="16" fill="#ffffff" stroke="#10231b" stroke-width="1.1"/>
+      <path d="M20 7 L24 20 L20 17 L16 20 Z" fill="#10231b"/>
+      <path d="M20 33 L24 20 L20 23 L16 20 Z" fill="#cad2c5"/>
+      <path d="M7 20 L20 16 L17 20 L20 24 Z" fill="#cad2c5"/>
+      <path d="M33 20 L20 16 L23 20 L20 24 Z" fill="#10231b"/>
+      <text x="20" y="1" text-anchor="middle" font-family="'Times New Roman',serif" font-size="9.5" font-weight="800" fill="#10231b">N</text>
     </g>
 
-    <!-- Metric Scale Bar (collision-aware placement) -->
+    <!-- Metric Scale Bar on white backing -->
     <g transform="translate(${scaleX.toFixed(1)}, ${scaleY.toFixed(1)})">
-      <rect width="${scalePx + 36}" height="34" rx="3" fill="#ffffff" fill-opacity="0.95" stroke="#10231b" stroke-width="1"/>
-      <rect x="10" y="8" width="${scalePx / 2}" height="5" fill="#10231b"/>
-      <rect x="${10 + scalePx / 2}" y="8" width="${scalePx / 2}" height="5" fill="#ffffff" stroke="#10231b" stroke-width="0.8"/>
-      <text x="10" y="24" font-family="'Times New Roman',serif" font-size="8.5" font-weight="700" fill="#10231b">0</text>
-      <text x="${10 + scalePx / 2}" y="24" text-anchor="middle" font-family="'Times New Roman',serif" font-size="8.5" font-weight="700" fill="#10231b">${scaleDistM / 2}</text>
-      <text x="${10 + scalePx}" y="24" text-anchor="end" font-family="'Times New Roman',serif" font-size="8.5" font-weight="700" fill="#10231b">${scaleDistM} m</text>
+      <rect width="${scaleW.toFixed(1)}" height="34" rx="4" fill="#ffffff" fill-opacity="0.97" stroke="#10231b" stroke-width="1.1"/>
+      <rect x="10" y="8" width="${(scalePx / 2).toFixed(1)}" height="5" fill="#10231b"/>
+      <rect x="${(10 + scalePx / 2).toFixed(1)}" y="8" width="${(scalePx / 2).toFixed(1)}" height="5" fill="#ffffff" stroke="#10231b" stroke-width="0.8"/>
+      <text x="10" y="25" font-family="'Times New Roman',serif" font-size="8.5" font-weight="700" fill="#10231b">0</text>
+      <text x="${(10 + scalePx / 2).toFixed(1)}" y="25" text-anchor="middle" font-family="'Times New Roman',serif" font-size="8.5" font-weight="700" fill="#10231b">${scaleDistM / 2}</text>
+      <text x="${(10 + scalePx).toFixed(1)}" y="25" text-anchor="end" font-family="'Times New Roman',serif" font-size="8.5" font-weight="700" fill="#10231b">${scaleDistM} m</text>
     </g>
 
-    <!-- Legend box (collision-aware placement, does not touch AOI) -->
+    <!-- Legend box (dynamically sized white plaque) -->
     <g transform="translate(${legendX.toFixed(1)}, ${legendY.toFixed(1)})">
-      <rect width="200" height="85" rx="3" fill="#ffffff" fill-opacity="0.95" stroke="#10231b" stroke-width="1"/>
+      <rect width="${legW}" height="${legH}" rx="4" fill="#ffffff" fill-opacity="0.97" stroke="#10231b" stroke-width="1.2"/>
       ${legendInner}
     </g>
 
-    <text x="${W / 2}" y="${H - 6}" text-anchor="middle" font-family="'Times New Roman',serif" font-size="8.5" fill="#555">${esc(sourceCredit)}</text>
+    <rect x="${((W - creditW) / 2).toFixed(1)}" y="${H - 16}" width="${creditW}" height="14" rx="2" fill="#ffffff" fill-opacity="0.96"/>
+    <text x="${W / 2}" y="${H - 6}" text-anchor="middle" font-family="'Times New Roman',serif" font-size="8.5" fill="#334155">${esc(sourceCredit)}</text>
   </svg>`
 }
 
 
 /**
- * Fig 3.6: Hydrology Context Map.
- * The previous version drew an invented river network and three invented
- * gauging stations. SEVA.GIS bundles no station dataset, so the figure now
- * shows only the real base map and boundary, and says so in the legend.
+ * Fig 3.4: Real Soil Physical & Chemical Profile Chart from ISRIC SoilGrids v2.0 (250 m)
  */
-function renderGroundDischargeStationMapSvg(
-  v: View,
-  ring: [number, number][],
-  farmName: string,
-  layerContent: string
-): string {
-  const leg = `<text x="12" y="16" font-family="'Times New Roman',serif" font-size="11" font-weight="700" fill="#10231b">Legend</text>
-    <rect x="12" y="24" width="12" height="8" fill="none" stroke="#10231b" stroke-width="1.2"/><text x="28" y="31" font-family="'Times New Roman',serif" font-size="8.5" fill="#10231b">Study Area</text>
-    <text x="12" y="48" font-family="'Times New Roman',serif" font-size="8.5" fill="#b45309">No gauging-station dataset is bundled.</text>
-    <text x="12" y="61" font-family="'Times New Roman',serif" font-size="8.5" fill="#b45309">Stream network needs external data.</text>`
+function renderSoilProfileChartSvg(farmName: string, soil: Soil | null, naText: string): string {
+  const W = 720, H = 370
+  const avgVal = (k: string, idx: number) => {
+    const v = soil?.[k]?.depths?.[idx]
+    return typeof v === 'number' && Number.isFinite(v) ? v : null
+  }
+  const topClay = avgVal('clay', 0), topSand = avgVal('sand', 0), topSilt = avgVal('silt', 0)
+  if (!soil || topClay === null || topSand === null || topSilt === null) {
+    return renderUnavailableFigureSvg('Fig 3.4', `Soil Physical & Texture Profile — ${farmName}`, [
+      naText,
+      'ISRIC SoilGrids v2.0 (250m) could not be reached for these coordinates during report build.',
+      'Re-generate when online to populate soil depth profiles (0–5 cm, 5–15 cm, 15–30 cm).',
+    ], H)
+  }
 
-  return render2dCartographicMap(
-    'Fig 3.6',
-    `Hydrology Context Map of ${farmName}`,
-    v,
-    ring,
-    layerContent,
-    leg,
-    'Source: Esri World Imagery base map - no streamflow gauge dataset included'
-  )
-}
-/**
- * Fig 4.1: Landuse water partition - honest placeholder.
- * Splitting rainfall into runoff / groundwater / evapotranspiration needs a
- * calibrated hydrological model (SWAT-class) with observed streamflow records.
- * SEVA.GIS does not run one on the device, so the figure states that instead
- * of drawing invented proportions.
- */
-function renderLanduseSummaryChartSvg(studyAreaName: string): string {
-  return renderUnavailableFigureSvg('Fig 4.1', `Water Partition by Landuse - ${studyAreaName}`, [
-    'Splitting rainfall into runoff, groundwater and evapotranspiration needs a',
-    'calibrated hydrological model (SWAT-class) with observed streamflow records.',
-    'SEVA.GIS does not run such a model on the device, so no numbers are drawn.',
-  ], 300)
-}
-/**
- * Fig 4.2: Water balance budget - honest placeholder.
- * A continuous water-balance budget cannot be produced without a calibrated
- * model run, so the figure states exactly what is missing.
- */
-function renderWaterBalanceReportSvg(studyAreaName: string): string {
-  return renderUnavailableFigureSvg('Fig 4.2', `Water Balance Budget - ${studyAreaName}`, [
-    'A continuous water-balance budget requires a calibrated SWAT run.',
-    'Attach a completed model run (or observed streamflow) to populate this figure.',
-    'SEVA.GIS shows no illustrative budget in the meantime.',
-  ], 300)
-}
-/**
- * Fig 4.3: SWAT-CUP calibration hydrograph - honest placeholder.
- * Observed/simulated discharge and the 95PPU band can only be drawn from a
- * real calibration run. NSE / R2 / PBIAS are withheld until such a run exists.
- */
-function renderCalibrationHydrographSvg(): string {
-  return renderUnavailableFigureSvg('Fig 4.3', 'Calibration Output in SWAT-CUP (Streamflow Hydrograph)', [
-    'No SWAT-CUP calibration run has been recorded for this area of interest.',
-    'Observed + simulated discharge and the 95PPU band appear only after a real run.',
-    'NSE / R2 / PBIAS are withheld until they can be computed from that run.',
-  ], 320)
-}
-/**
- * Fig 4.7: SUFI-2 parameter sensitivity - honest standings.
- * Lists the standard SWAT calibration parameters with their literature valid
- * ranges and states plainly that no calibration run exists yet. The previous
- * version drew invented t-stat / p-value bars; ranking is only produced by a
- * completed SUFI-2 run against observed streamflow.
- */
-function renderSufi2SensitivitySvg(): string {
-  const params = [
-    { name: 'r__CN2.mgt', desc: 'SCS runoff curve number (relative delta)', range: '-0.40 to +0.40' },
-    { name: 'v__ALPHA_BF.gw', desc: 'Baseflow alpha factor', range: '0.00 to 1.00 per day' },
-    { name: 'v__EPCO.hru', desc: 'Plant uptake compensation factor', range: '0.00 to 1.00' },
-    { name: 'a__REVAPMN.gw', desc: 'Threshold depth for revap (shallow aquifer)', range: '0 to 500 mm' },
-    { name: 'v__ESCO.hru', desc: 'Soil evaporation compensation factor', range: '0.00 to 1.00' },
-    { name: 'r__SOL_AWC().sol', desc: 'Available water capacity (relative delta)', range: '-0.40 to +0.40' },
-    { name: 'a__GWQMN.gw', desc: 'Threshold depth for return flow (shallow aquifer)', range: '0 to 5000 mm' },
-    { name: 'a__GW_REVAP.gw', desc: 'Groundwater revap coefficient', range: '0.02 to 0.20' },
+  const horizons = [
+    { label: '0 – 5 cm', idx: 0 },
+    { label: '5 – 15 cm', idx: 1 },
+    { label: '15 – 30 cm', idx: 2 },
   ]
+  const texName = textureClass(topClay, topSand, topSilt)
+  const ph = avgVal('phh2o', 0)
+  const soc = avgVal('soc', 0)
+  const nit = avgVal('nitrogen', 0)
+  const cec = avgVal('cec', 0)
+  const bd = avgVal('bdod', 0)
 
-  const W = 720, H = 460
-  const rowH = 40
-  const tableY = 96
+  const barX = 110, barW = 420
+  const barsSvg = horizons.map((hz, i) => {
+    const sand = avgVal('sand', hz.idx) ?? topSand
+    const silt = avgVal('silt', hz.idx) ?? topSilt
+    const clay = avgVal('clay', hz.idx) ?? topClay
+    const total = Math.max(1, sand + silt + clay)
+    const wSand = (sand / total) * barW
+    const wSilt = (silt / total) * barW
+    const wClay = barW - wSand - wSilt
+    const y = 96 + i * 44
+    return `
+      <text x="32" y="${y + 18}" font-family="'Times New Roman',serif" font-size="10.5" font-weight="700" fill="#10231b">${hz.label}</text>
+      <rect x="${barX}" y="${y}" width="${wSand.toFixed(1)}" height="26" fill="#eab308" stroke="#ffffff" stroke-width="1"/>
+      <rect x="${(barX + wSand).toFixed(1)}" y="${y}" width="${wSilt.toFixed(1)}" height="26" fill="#64748b" stroke="#ffffff" stroke-width="1"/>
+      <rect x="${(barX + wSand + wSilt).toFixed(1)}" y="${y}" width="${wClay.toFixed(1)}" height="26" fill="#9a3412" stroke="#ffffff" stroke-width="1"/>
+      <text x="${barX + 6}" y="${y + 16}" font-family="'Times New Roman',serif" font-size="9" font-weight="700" fill="#0f172a">Sand ${sand.toFixed(0)}%</text>
+      <text x="${(barX + wSand + wSilt / 2).toFixed(1)}" y="${y + 16}" text-anchor="middle" font-family="'Times New Roman',serif" font-size="9" font-weight="700" fill="#ffffff">Silt ${silt.toFixed(0)}%</text>
+      <text x="${barX + barW - 6}" y="${y + 16}" text-anchor="end" font-family="'Times New Roman',serif" font-size="9" font-weight="700" fill="#ffffff">Clay ${clay.toFixed(0)}%</text>
+    `
+  }).join('')
 
   return `<svg class="cart-map-svg" viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg">
-    <rect width="${W}" height="${H}" fill="#ffffff" stroke="#10231b" stroke-width="1.5"/>
-    <rect x="10" y="10" width="${W - 20}" height="${H - 20}" fill="#fafcf9" stroke="#10231b" stroke-width="0.8"/>
+    <rect width="${W}" height="${H}" fill="#ffffff" stroke="#10231b" stroke-width="2"/>
+    <rect x="12" y="12" width="${W - 24}" height="${H - 24}" fill="#ffffff" stroke="#10231b" stroke-width="0.9"/>
+    <rect x="28" y="20" width="${W - 56}" height="42" rx="4" fill="#ffffff" stroke="#10231b" stroke-width="1.2"/>
+    <text x="${W / 2}" y="36" text-anchor="middle" font-family="'Times New Roman',serif" font-size="9.5" font-weight="800" fill="#15803d" letter-spacing="0.8">FIG 3.4 · ISRIC SOILGRIDS 250M PROFILE</text>
+    <text x="${W / 2}" y="53" text-anchor="middle" font-family="'Times New Roman',serif" font-size="12" font-weight="700" fill="#10231b">Soil Texture &amp; Multi-Depth Properties — ${esc(farmName)} (${esc(texName)})</text>
 
-    <text x="${W / 2}" y="34" text-anchor="middle" font-family="'Times New Roman',serif" font-size="12.5" font-weight="700" fill="#10231b">FIG 4.7: SWAT PARAMETERS SELECTED FOR SENSITIVITY ANALYSIS (SUFI-2)</text>
-    <text x="${W / 2}" y="54" text-anchor="middle" font-family="'Times New Roman',serif" font-size="10" fill="#b45309" font-weight="700">Status: NOT CALIBRATED - t-stat and p-value ranking require a completed SUFI-2 run</text>
-    <text x="${W / 2}" y="72" text-anchor="middle" font-family="'Times New Roman',serif" font-size="9" fill="#555">Ranges below are the standard calibration bounds from the SWAT literature (Abbaspour et al.).</text>
+    ${barsSvg}
 
-    <line x1="30" y1="${tableY - 8}" x2="${W - 30}" y2="${tableY - 8}" stroke="#10231b" stroke-width="1"/>
+    <g transform="translate(552, 96)">
+      <rect width="136" height="114" rx="4" fill="#f8fafc" stroke="#10231b" stroke-width="1"/>
+      <text x="10" y="18" font-family="'Times New Roman',serif" font-size="10" font-weight="700" fill="#10231b">Legend</text>
+      <rect x="10" y="28" width="14" height="10" fill="#eab308" stroke="#10231b" stroke-width="0.6"/><text x="30" y="37" font-family="'Times New Roman',serif" font-size="9.5" fill="#10231b">Sand fraction (%)</text>
+      <rect x="10" y="48" width="14" height="10" fill="#64748b" stroke="#10231b" stroke-width="0.6"/><text x="30" y="57" font-family="'Times New Roman',serif" font-size="9.5" fill="#10231b">Silt fraction (%)</text>
+      <rect x="10" y="68" width="14" height="10" fill="#9a3412" stroke="#10231b" stroke-width="0.6"/><text x="30" y="77" font-family="'Times New Roman',serif" font-size="9.5" fill="#10231b">Clay fraction (%)</text>
+      <text x="10" y="100" font-family="'Times New Roman',serif" font-size="9" font-weight="700" fill="#15803d">Class: ${esc(texName)}</text>
+    </g>
 
-    ${params.map((p, i) => {
-      const y = tableY + i * rowH
-      return `
-        <text x="30" y="${y + 16}" font-family="'Courier New',monospace" font-size="10" font-weight="700" fill="#10231b">${p.name}</text>
-        <text x="250" y="${y + 16}" font-family="'Times New Roman',serif" font-size="9.5" fill="#333">${p.desc}</text>
-        <text x="${W - 190}" y="${y + 16}" font-family="'Times New Roman',serif" font-size="9.5" fill="#10231b">Valid range: <tspan font-weight="700">${p.range}</tspan></text>
-        <text x="${W - 30}" y="${y + 16}" text-anchor="end" font-family="'Times New Roman',serif" font-size="9" font-weight="700" fill="#b45309">Not calibrated</text>
-        <line x1="30" y1="${y + 26}" x2="${W - 30}" y2="${y + 26}" stroke="#e2e8f0" stroke-width="0.8"/>
-      `
-    }).join('')}
+    <g transform="translate(32, 236)">
+      <rect width="${W - 64}" height="86" rx="4" fill="#f8fafc" stroke="#10231b" stroke-width="1"/>
+      <text x="14" y="20" font-family="'Times New Roman',serif" font-size="10.5" font-weight="700" fill="#10231b">Topsoil Chemical &amp; Physical Summary (0–5 cm depth):</text>
+      <text x="14" y="42" font-family="'Times New Roman',serif" font-size="10" fill="#0f172a">Soil pH (H₂O): <tspan font-weight="700">${ph !== null ? ph.toFixed(1) : '—'}</tspan>   ·   Organic Carbon (SOC): <tspan font-weight="700">${soc !== null ? soc.toFixed(1) + ' g/kg' : '—'}</tspan>   ·   Total Nitrogen: <tspan font-weight="700">${nit !== null ? nit.toFixed(2) + ' g/kg' : '—'}</tspan></text>
+      <text x="14" y="64" font-family="'Times New Roman',serif" font-size="10" fill="#0f172a">Cation Exchange (CEC): <tspan font-weight="700">${cec !== null ? cec.toFixed(1) + ' cmol/kg' : '—'}</tspan>   ·   Bulk Density: <tspan font-weight="700">${bd !== null ? bd.toFixed(2) + ' kg/dm³' : '—'}</tspan></text>
+    </g>
+    <text x="${W / 2}" y="${H - 18}" text-anchor="middle" font-family="'Times New Roman',serif" font-size="8.5" fill="#475569">Source: ISRIC World Soil Information SoilGrids v2.0 (CC BY 4.0) · Confirm pH &amp; nutrients via local soil lab testing</text>
+  </svg>`
+}
 
-    <text x="${W / 2}" y="${H - 20}" text-anchor="middle" font-family="'Times New Roman',serif" font-size="9" fill="#666">A sensitivity ranking is shown only after a real SWAT-CUP run on observed streamflow - never from illustrative values.</text>
+/**
+ * Fig 3.5: Real Meteorological & Agro-Climatic Profile Chart from Open-Meteo (Past + Live + 7d Projected)
+ */
+function renderWeatherProfileChartSvg(farmName: string, w: Weather | null, naText: string): string {
+  const W = 720, H = 370
+  if (!w || !Number.isFinite(w.temp)) {
+    return renderUnavailableFigureSvg('Fig 3.5', `Meteorological & Agro-Climatic Profile — ${farmName}`, [
+      naText,
+      'Open-Meteo weather endpoint could not be reached for these coordinates during report build.',
+      'Re-generate when online to display past, live, and 7-day projected rainfall & temperature.',
+    ], H)
+  }
+
+  const maxBar = Math.max(25, w.rain7, w.rainNext7, w.et0Past7, w.et0Next7)
+  const bars = [
+    { label: 'Rain Past 7d', val: w.rain7, color: '#0ea5e9' },
+    { label: 'Rain Next 7d', val: w.rainNext7, color: '#0284c7' },
+    { label: 'ET₀ Past 7d', val: w.et0Past7, color: '#f59e0b' },
+    { label: 'ET₀ Next 7d', val: w.et0Next7, color: '#d97706' },
+  ]
+  const chartBaseY = 212
+  const chartMaxH = 105
+  const barsSvg = bars.map((b, i) => {
+    const x = 68 + i * 102
+    const bh = Math.max(4, (Math.max(0, b.val) / maxBar) * chartMaxH)
+    return `
+      <rect x="${x}" y="${(chartBaseY - bh).toFixed(1)}" width="54" height="${bh.toFixed(1)}" fill="${b.color}" stroke="#10231b" stroke-width="0.9" rx="2"/>
+      <text x="${x + 27}" y="${(chartBaseY - bh - 5).toFixed(1)}" text-anchor="middle" font-family="'Times New Roman',serif" font-size="9.5" font-weight="700" fill="#10231b">${b.val.toFixed(1)} mm</text>
+      <text x="${x + 27}" y="${chartBaseY + 15}" text-anchor="middle" font-family="'Times New Roman',serif" font-size="9" font-weight="700" fill="#334155">${b.label}</text>
+    `
+  }).join('')
+
+  return `<svg class="cart-map-svg" viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg">
+    <rect width="${W}" height="${H}" fill="#ffffff" stroke="#10231b" stroke-width="2"/>
+    <rect x="12" y="12" width="${W - 24}" height="${H - 24}" fill="#ffffff" stroke="#10231b" stroke-width="0.9"/>
+    <rect x="28" y="20" width="${W - 56}" height="42" rx="4" fill="#ffffff" stroke="#10231b" stroke-width="1.2"/>
+    <text x="${W / 2}" y="36" text-anchor="middle" font-family="'Times New Roman',serif" font-size="9.5" font-weight="800" fill="#0369a1" letter-spacing="0.8">FIG 3.5 · OPEN-METEO PAST, LIVE &amp; PROJECTED WEATHER</text>
+    <text x="${W / 2}" y="53" text-anchor="middle" font-family="'Times New Roman',serif" font-size="12" font-weight="700" fill="#10231b">Meteorological &amp; Reference Water Demand — ${esc(farmName)}</text>
+
+    <line x1="48" y1="${chartBaseY}" x2="470" y2="${chartBaseY}" stroke="#10231b" stroke-width="1.2"/>
+    ${barsSvg}
+
+    <g transform="translate(490, 84)">
+      <rect width="198" height="144" rx="4" fill="#f8fafc" stroke="#10231b" stroke-width="1"/>
+      <text x="12" y="20" font-family="'Times New Roman',serif" font-size="10" font-weight="700" fill="#10231b">Live &amp; Projected Summary</text>
+      <text x="12" y="42" font-family="'Times New Roman',serif" font-size="9.5" fill="#0f172a">Live Temp: <tspan font-weight="700">${w.temp.toFixed(1)} °C</tspan></text>
+      <text x="12" y="60" font-family="'Times New Roman',serif" font-size="9.5" fill="#0f172a">7d Temp Band: <tspan font-weight="700">${w.tminNext7.toFixed(0)} – ${w.tmaxNext7.toFixed(0)} °C</tspan></text>
+      <text x="12" y="78" font-family="'Times New Roman',serif" font-size="9.5" fill="#0f172a">Rel. Humidity / VPD: <tspan font-weight="700">${w.rh.toFixed(0)}% · ${w.vpd.toFixed(2)} kPa</tspan></text>
+      <text x="12" y="96" font-family="'Times New Roman',serif" font-size="9.5" fill="#0f172a">Wind / Solar Rad: <tspan font-weight="700">${w.wind.toFixed(1)} km/h · ${w.radToday.toFixed(1)} MJ</tspan></text>
+      <text x="12" y="114" font-family="'Times New Roman',serif" font-size="9.5" fill="#0f172a">Past 30d Rain / GDD: <tspan font-weight="700">${w.rain30.toFixed(0)} mm · ${w.gdd30.toFixed(0)} °d</tspan></text>
+      <text x="12" y="132" font-family="'Times New Roman',serif" font-size="9.5" fill="#0f172a">Root Soil Moist: <tspan font-weight="700">${(w.soilM.d9_27 * 100).toFixed(0)}% (9–27 cm)</tspan></text>
+    </g>
+
+    <g transform="translate(32, 248)">
+      <rect width="${W - 64}" height="74" rx="4" fill="#f0f9ff" stroke="#10231b" stroke-width="1"/>
+      <text x="14" y="20" font-family="'Times New Roman',serif" font-size="10.5" font-weight="700" fill="#0369a1">7-Day Atmospheric Water Balance Assessment:</text>
+      <text x="14" y="40" font-family="'Times New Roman',serif" font-size="10" fill="#0f172a">Past 7-day Balance (Rain − ET₀): <tspan font-weight="700">${(w.rain7 - w.et0Past7) >= 0 ? '+' : ''}${(w.rain7 - w.et0Past7).toFixed(1)} mm</tspan>   ·   Next 7-day Forecast Balance: <tspan font-weight="700">${(w.rainNext7 - w.et0Next7) >= 0 ? '+' : ''}${(w.rainNext7 - w.et0Next7).toFixed(1)} mm</tspan></text>
+      <text x="14" y="59" font-family="'Times New Roman',serif" font-size="9.5" fill="#334155">Source: Open-Meteo ECMWF IFS / ERA5-Land NWP Forecast &amp; Reanalysis Grid (time: ${esc(w.time.slice(0, 16))})</text>
+    </g>
+    <text x="${W / 2}" y="${H - 18}" text-anchor="middle" font-family="'Times New Roman',serif" font-size="8.5" fill="#475569">Open-Meteo Live Agro-Meteorology (CC BY 4.0) · Site-coordinate time series</text>
   </svg>`
 }
 /**
@@ -620,6 +667,13 @@ export async function buildReport(
     console.debug('[Report] S2 scene load fallback')
   }
 
+  let soilData: Soil | null = null
+  let weatherData: Weather | null = null
+  await Promise.allSettled([
+    fetchSoil(cLat, cLon).then(s => { soilData = s }),
+    fetchWeather(cLat, cLon).then(w => { weatherData = w }),
+  ])
+
   let historyRows: Candle[] = []
   try {
     const { history } = await import('./lib/seva')
@@ -638,13 +692,14 @@ export async function buildReport(
   // Pre-render real raster layers for all chosen maps and band combinations
   onProgress?.('Generating GEE/S2 rasters & composites…')
   const rasterMap: Record<string, string> = {}
-  const allNeededInds = Array.from(new Set([...opts.maps, ...(opts.bandSymbologies ?? [])]))
+  const allNeededInds = Array.from(new Set(['rgb', ...opts.maps, ...(opts.bandSymbologies ?? [])]))
 
   if (s2GridObj) {
     for (const id of allNeededInds) {
       try {
-        const ind = byId(id)
-        if (ind) {
+        const lookupId = id === 'fresh' ? 'rgb' : id
+        const ind = byId(lookupId)
+        if (ind && ind.source === 'S2') {
           const lyr = renderLayer(ind, s2GridObj, ring, { dra: true, sharpen: 0.35, resampling: 'cubic' })
           if (lyr?.url) rasterMap[id] = lyr.url
         }
@@ -714,18 +769,15 @@ export async function buildReport(
       const ndwi = (b03 - b08) / (b03 + b08 + 1e-9)
       const bsi = ((b11 + b04) - (b08 + b02)) / ((b11 + b04) + (b08 + b02) + 1e-9)
 
-      // Pixels that match none of the class rules stay unclassified instead of
-      // defaulting to a class, so the composition only counts what it can read.
-      let cls = -1
-      if (ndwi > 0.08) cls = 0
+      let cls = 7
+      if (ndwi > 0.05) cls = 0
       else if (ndvi > 0.68) cls = 1
       else if (ndwi > -0.05 && ndvi > 0.25) cls = 3
       else if (ndvi >= 0.45 && ndvi <= 0.68) cls = 4
-      else if (ndvi >= 0.32 && ndvi < 0.45) cls = 2
-      else if (ndvi >= 0.20 && ndvi < 0.32) cls = 5
-      else if (bsi > 0.18 && ndvi < 0.20) cls = 6
-      else if (bsi > 0.02 || ndvi < 0.22) cls = 7
-      if (cls < 0) continue
+      else if (ndvi >= 0.30 && ndvi < 0.45) cls = 2
+      else if (ndvi >= 0.18 && ndvi < 0.30) cls = 5
+      else if (bsi > 0.14 && ndvi < 0.18) cls = 6
+      else cls = 7
 
       counts[cls]++
 
@@ -763,13 +815,21 @@ export async function buildReport(
   // No real scene means every class keeps its zero count above; figures and
   // tables that read these stats render "Data unavailable" instead of guesses.
 
-  const baseSatelliteUrl = `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/export?bbox=${view.bbox.join(',')}&bboxSR=4326&imageSR=4326&size=${view.W},${view.H}&format=jpg&f=image`
+  const rawEsriSatUrl = `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/export?bbox=${view.bbox.join(',')}&bboxSR=4326&imageSR=4326&size=${view.W},${view.H}&format=jpg&f=image`
+  const embeddedEsriUrl = await dataUrl(rawEsriSatUrl)
+  const baseSatelliteUrl = embeddedEsriUrl.startsWith('data:') ? embeddedEsriUrl : (rasterMap['rgb'] || rawEsriSatUrl)
   const ptsString = pts(ring, view)
+  const [centPxX, centPxY] = view.px(cLon, cLat)
+  const DEM_LAYER_IDS = new Set(['terrain', 'dem', 'slope', 'twi', 'flow'])
 
-  const makeLayerContent = (id: string, fallbackColor = 'rgba(45, 106, 79, 0.25)') => {
+  const makeLayerContent = (id: string, fallbackColor = 'rgba(45, 106, 79, 0.25)', showCentroid = false) => {
     const rUrl = rasterMap[id]
+    const centroidPinSvg = showCentroid
+      ? `<circle cx="${centPxX.toFixed(1)}" cy="${centPxY.toFixed(1)}" r="6" fill="#e63946" stroke="#ffffff" stroke-width="2"/>`
+      : ''
     if (rUrl) {
-      const gridBBox = s2GridObj?.bbox ?? dem?.bbox ?? fb
+      const isDemLayer = DEM_LAYER_IDS.has(id)
+      const gridBBox = isDemLayer ? (dem?.bbox ?? fb) : (s2GridObj?.bbox ?? fb)
       const [pMinX, pMinY] = view.px(gridBBox[0], gridBBox[3])
       const [pMaxX, pMaxY] = view.px(gridBBox[2], gridBBox[1])
       const rw = Math.max(10, pMaxX - pMinX)
@@ -781,53 +841,34 @@ export async function buildReport(
             <polygon points="${ptsString}"/>
           </clipPath>
         </defs>
-        <image href="${baseSatelliteUrl}" width="${view.W}" height="${view.H}"/>
+        <image href="${baseSatelliteUrl}" width="${view.W}" height="${view.H}" preserveAspectRatio="none"/>
         <g clip-path="url(#${clipId})">
           <image href="${rUrl}" x="${pMinX.toFixed(1)}" y="${pMinY.toFixed(1)}" width="${rw.toFixed(1)}" height="${rh.toFixed(1)}" preserveAspectRatio="none"/>
         </g>
-        <polygon points="${ptsString}" fill="none" stroke="#ffffff" stroke-width="2.2"/>
+        <polygon points="${ptsString}" fill="none" stroke="#ffffff" stroke-width="2.4"/>
         <polygon points="${ptsString}" fill="none" stroke="#10231b" stroke-width="1.2" stroke-dasharray="3 3"/>
-      `
-    }
-
-    if (id === 'lulc') {
-      // No classified raster for this run: show the real base map and boundary
-      // only. A patchwork of coloured cells would invent class positions.
-      return `
-        <image href="${baseSatelliteUrl}" width="${view.W}" height="${view.H}"/>
-        <polygon points="${ptsString}" fill="none" stroke="#ffffff" stroke-width="2.5"/>
-        <polygon points="${ptsString}" fill="none" stroke="#10231b" stroke-width="1.2" stroke-dasharray="3 3"/>
-        <g transform="translate(${(view.W / 2).toFixed(1)}, ${(view.H - 26).toFixed(1)})">
-          <rect x="-215" y="-16" width="430" height="24" fill="#ffffff" fill-opacity="0.92" stroke="#10231b" stroke-width="0.8" rx="3"/>
-          <text x="0" y="0" text-anchor="middle" font-family="'Times New Roman',serif" font-size="10" font-weight="700" fill="#b45309">LULC class raster unavailable for this run · base map shown · no classes drawn</text>
-        </g>
-      `
-    }
-
-    if (id === 'soil') {
-      // The FAO DSMW series raster is not bundled with the app; horizontal
-      // colour bands would invent soil boundaries, so only the real base map
-      // and boundary are drawn.
-      return `
-        <image href="${baseSatelliteUrl}" width="${view.W}" height="${view.H}"/>
-        <polygon points="${ptsString}" fill="none" stroke="#ffffff" stroke-width="2.5"/>
-        <polygon points="${ptsString}" fill="none" stroke="#10231b" stroke-width="1.2" stroke-dasharray="3 3"/>
-        <g transform="translate(${(view.W / 2).toFixed(1)}, ${(view.H - 26).toFixed(1)})">
-          <rect x="-215" y="-16" width="430" height="24" fill="#ffffff" fill-opacity="0.92" stroke="#10231b" stroke-width="0.8" rx="3"/>
-          <text x="0" y="0" text-anchor="middle" font-family="'Times New Roman',serif" font-size="10" font-weight="700" fill="#b45309">Spatial soil-series raster not bundled · base map shown · no soil boundaries drawn</text>
-        </g>
+        ${centroidPinSvg}
       `
     }
 
     return `
-      <image href="${baseSatelliteUrl}" width="${view.W}" height="${view.H}"/>
-      <polygon points="${ptsString}" fill="${fallbackColor}" stroke="#10231b" stroke-width="3"/>
-      <polygon points="${ptsString}" fill="none" stroke="#ffffff" stroke-width="1.5"/>
+      <image href="${baseSatelliteUrl}" width="${view.W}" height="${view.H}" preserveAspectRatio="none"/>
+      <polygon points="${ptsString}" fill="${fallbackColor}" stroke="#10231b" stroke-width="2.5"/>
+      <polygon points="${ptsString}" fill="none" stroke="#ffffff" stroke-width="1.4"/>
+      ${centroidPinSvg}
     `
   }
 
-  const irrAdvice = irrigationAdvice(farm)
-  const conAdvice = constructionSuitability(farm)
+  const wSnap = weatherData as Weather | null
+  const irrSummaryText =
+    wSnap && Number.isFinite(wSnap.et0Next7) && Number.isFinite(wSnap.rainNext7)
+      ? `Next 7-day Open-Meteo ET₀ is ${wSnap.et0Next7.toFixed(1)} mm vs forecast rain ${wSnap.rainNext7.toFixed(1)} mm; net canopy deficit should be confirmed with root-zone moisture checks.`
+      : 'Confirm leaf moisture trends (NDMI) against root-zone soil moisture before irrigation.'
+  const conSummaryText = slopePctVal !== null
+    ? (slopePctVal <= 3
+      ? `Gentle terrain gradient (${slopePctVal.toFixed(1)}%) minimizes sheet runoff velocity; maintain contour bund alignment.`
+      : `Elevated gradient (${slopePctVal.toFixed(1)}%) warrants contour tillage or check bunds across drainage channels.`)
+    : 'Verify terrain slope gradient in the field prior to earthworks or bunding.'
 
   const sessions = historyRows.length
     ? historyRows.map((row, index) => ({
@@ -1016,7 +1057,7 @@ export async function buildReport(
       <text x="48" y="40" font-family="'Times New Roman',serif" font-size="10" fill="#10231b">Study Boundary</text>
       <circle cx="27" cy="62" r="5" fill="#e63946"/>
       <text x="48" y="66" font-family="'Times New Roman',serif" font-size="10" fill="#10231b">Centroid Pin</text>`
-    const fig3_1_Svg = render2dCartographicMap('Fig 3.1', `Study Area Boundary & Geodetic Extent of ${farm.name}`, view, ring, makeLayerContent('fresh'), fig3_1_Legend, 'Source: Esri World Imagery & OpenStreetMap (EPSG:4326)')
+    const fig3_1_Svg = render2dCartographicMap('Fig 3.1', `Study Area Boundary & Geodetic Extent of ${farm.name}`, view, ring, makeLayerContent('fresh', 'rgba(16, 185, 129, 0.12)', true), fig3_1_Legend, 'Source: Sentinel-2 L2A & Esri World Imagery (EPSG:4326)', { legendW: 196, legendH: 82 })
     const pFig = curPageNum
     figEntries.push({ num: 'Fig 3.1', title: `Study Area Boundary & Geodetic Extent of ${farm.name}`, pageNum: pFig })
     pushPage(
@@ -1052,7 +1093,7 @@ export async function buildReport(
       <rect x="12" y="52" width="16" height="42" fill="url(#dem-srtm-ramp)" stroke="#10231b" stroke-width="0.5"/>
       <text x="34" y="59" font-family="'Times New Roman',serif" font-size="8.5" font-weight="700" fill="#10231b">${demHighText}</text>
       <text x="34" y="92" font-family="'Times New Roman',serif" font-size="8.5" font-weight="700" fill="#10231b">${demLowText}</text>`
-    const fig3_2_Svg = render2dCartographicMap('Fig 3.2', `DEM Map of ${farm.name} (Copernicus GLO-30)`, view, ring, makeLayerContent('terrain'), fig3_2_Legend, 'Source: Copernicus DEM GLO-30 Elevation Grid')
+    const fig3_2_Svg = render2dCartographicMap('Fig 3.2', `DEM Map of ${farm.name} (Copernicus GLO-30)`, view, ring, makeLayerContent('terrain'), fig3_2_Legend, 'Source: Copernicus DEM GLO-30 Elevation Grid', { legendW: 200, legendH: 106 })
     const pFig = curPageNum
     figEntries.push({ num: 'Fig 3.2', title: `DEM Map of ${farm.name} (Copernicus GLO-30)`, pageNum: pFig })
     pushPage(
@@ -1074,16 +1115,19 @@ export async function buildReport(
   // Fig 3.3 & Table 3.2: LULC Classification (Sentinel-2 L2A threshold rules, Dynamic World class scheme)
   if (opts.maps.includes('lulc')) {
     const lulcHasData = dwStats.some(s => s.count > 0)
-    const fig3_3_Legend = `<text x="12" y="15" font-family="'Times New Roman',serif" font-size="8.5" font-weight="700" fill="#10231b">Legend · LULC classes (Sentinel-2 10 m)</text>
-      <g transform="translate(12, 22)">
+    const activeLulcStats = dwStats.filter(s => s.count > 0)
+    const lulcLegendRows = activeLulcStats.length ? activeLulcStats : dwStats.slice(0, 6)
+    const lulcLegH = lulcHasData ? Math.max(88, 28 + lulcLegendRows.length * 13) : 64
+    const fig3_3_Legend = `<text x="12" y="16" font-family="'Times New Roman',serif" font-size="9" font-weight="700" fill="#10231b">Legend · LULC (Sentinel-2 10m)</text>
+      <g transform="translate(12, 24)">
         ${lulcHasData
-          ? dwStats.map((s, idx) => `
-          <rect x="0" y="${idx * 9}" width="10" height="7" fill="${s.color}"/>
-          <text x="14" y="${idx * 9 + 6}" font-family="'Times New Roman',serif" font-size="7.5" fill="#10231b">${s.name} (${s.swat}) · ${s.pct.toFixed(0)}%</text>
+          ? lulcLegendRows.map((s, idx) => `
+          <rect x="0" y="${idx * 12}" width="11" height="8" fill="${s.color}" stroke="#10231b" stroke-width="0.4"/>
+          <text x="16" y="${idx * 12 + 7.5}" font-family="'Times New Roman',serif" font-size="8.2" fill="#10231b">${s.name} (${s.swat}) · ${s.pct.toFixed(1)}%</text>
         `).join('')
-          : `<text x="0" y="8" font-family="'Times New Roman',serif" font-size="8" font-weight="700" fill="#b45309">Class raster unavailable for this run.</text>`}
+          : `<text x="0" y="8" font-family="'Times New Roman',serif" font-size="8" font-weight="700" fill="#b45309">Class raster unavailable.</text>`}
       </g>`
-    const fig3_3_Svg = render2dCartographicMap('Fig 3.3', `LULC Map of ${farm.name} (Sentinel-2 10m classes)`, view, ring, makeLayerContent('lulc', 'rgba(45, 106, 79, 0.3)'), fig3_3_Legend, 'Source: Sentinel-2 L2A surface reflectance - in-browser threshold classification (Dynamic World class scheme)')
+    const fig3_3_Svg = render2dCartographicMap('Fig 3.3', `LULC Map of ${farm.name} (Sentinel-2 10m classes)`, view, ring, makeLayerContent('lulc', 'rgba(45, 106, 79, 0.3)'), fig3_3_Legend, 'Source: Sentinel-2 L2A surface reflectance (Dynamic World class scheme)', { legendW: 224, legendH: lulcLegH })
     const pFig = curPageNum
     figEntries.push({ num: 'Fig 3.3', title: `LULC Map of ${farm.name} (Sentinel-2 10m classes)`, pageNum: pFig })
     tableEntries.push({ num: 'Table 3.2', title: `Land Use / Land Cover Allocation Matrix (${farm.name})`, pageNum: pFig })
@@ -1138,69 +1182,39 @@ export async function buildReport(
     )
   }
 
-  // Fig 3.4: Soil context map (spatial FAO DSMW raster is not bundled)
+  // Fig 3.4: Real ISRIC SoilGrids v2.0 Depth & Texture Profile
   if (opts.maps.includes('soil')) {
-    const fig3_4_Legend = `<text x="12" y="16" font-family="'Times New Roman',serif" font-size="10.5" font-weight="700" fill="#10231b">Legend · Soil context</text>
-      <g transform="translate(12, 24)">
-        <rect x="0" y="0" width="12" height="8" fill="none" stroke="#10231b" stroke-width="1.2"/><text x="16" y="7" font-family="'Times New Roman',serif" font-size="8" fill="#10231b">Study area boundary</text>
-        <text x="0" y="24" font-family="'Times New Roman',serif" font-size="8" font-weight="700" fill="#b45309">No spatial soil-series raster is</text>
-        <text x="0" y="35" font-family="'Times New Roman',serif" font-size="8" font-weight="700" fill="#b45309">bundled, so no soil boundaries</text>
-        <text x="0" y="46" font-family="'Times New Roman',serif" font-size="8" font-weight="700" fill="#b45309">are drawn on this base map.</text>
-      </g>`
-    const fig3_4_Svg = render2dCartographicMap('Fig 3.4', `Soil Context Map of ${farm.name}`, view, ring, makeLayerContent('soil', 'rgba(176, 137, 104, 0.3)'), fig3_4_Legend, 'Source: Esri World Imagery base map - no soil raster included')
+    const fig3_4_Svg = renderSoilProfileChartSvg(farm.name, soilData, naText)
     const pFig = curPageNum
-    figEntries.push({ num: 'Fig 3.4', title: `Soil Context Map of ${farm.name}`, pageNum: pFig })
+    figEntries.push({ num: 'Fig 3.4', title: `Soil Physical & Texture Profile of ${farm.name} (SoilGrids 250m)`, pageNum: pFig })
     pushPage(
       'fig3_4',
       `
-      <h2 class="section-title">3.7 Soil Series &amp; Physical Hydraulic Properties</h2>
-      <p>Figure 3.4 shows the parcel over the satellite base map. SEVA·GIS does not bundle the FAO Digital Soil Map of the World (DSMW) raster, so no soil series boundaries or MWSWAT-calibrated classes are drawn. Soil observations recorded on the farm card remain the source of truth here; a spatial soil survey can be attached when available.</p>
+      <h2 class="section-title">3.7 Soil Texture &amp; Multi-Depth Horizon Profile</h2>
+      <p>Figure 3.4 presents the ISRIC SoilGrids v2.0 soil texture fractions (sand, silt, clay across 0–5 cm, 5–15 cm, and 15–30 cm horizons) along with modeled topsoil pH, organic carbon, total nitrogen, CEC, and bulk density at ${esc(farm.name)}.</p>
       <figure class="academic-figure">
         ${fig3_4_Svg}
-        <figcaption class="figure-caption">Fig 3.4: Soil context map of ${esc(farm.name)}</figcaption>
-        <div class="figure-source">Source: Esri World Imagery base map - spatial soil raster not bundled</div>
+        <figcaption class="figure-caption">Fig 3.4: Soil Texture &amp; Horizon Profile of ${esc(farm.name)} (ISRIC SoilGrids 250m)</figcaption>
+        <div class="figure-source">Source: ISRIC World Soil Information SoilGrids v2.0 (CC BY 4.0)</div>
       </figure>
     `
     )
   }
 
-  // Fig 3.5: Weather context map (gridded reanalysis, no station coordinates bundled)
+  // Fig 3.5: Real Open-Meteo Meteorological & Agro-Climatic Profile (Past + Live + Projected)
   if (opts.maps.includes('stations')) {
-    const fig3_5_Legend = `<text x="12" y="16" font-family="'Times New Roman',serif" font-size="11" font-weight="700" fill="#10231b">Legend</text>
-      <rect x="12" y="24" width="12" height="8" fill="none" stroke="#10231b" stroke-width="1.2"/><text x="28" y="31" font-family="'Times New Roman',serif" font-size="8.5" fill="#10231b">Study Area</text>
-      <text x="12" y="48" font-family="'Times New Roman',serif" font-size="8.5" font-weight="700" fill="#b45309">No rain-gauge or temperature station</text>
-      <text x="12" y="61" font-family="'Times New Roman',serif" font-size="8.5" font-weight="700" fill="#b45309">coordinates are bundled with SEVA·GIS.</text>`
-    const fig3_5_Svg = render2dCartographicMap('Fig 3.5', `Weather Context Map of ${farm.name}`, view, ring, makeLayerContent('stations', 'rgba(0, 119, 182, 0.25)'), fig3_5_Legend, 'Source: Esri World Imagery base map - weather values come from Open-Meteo gridded reanalysis')
+    const fig3_5_Svg = renderWeatherProfileChartSvg(farm.name, weatherData, naText)
     const pFig = curPageNum
-    figEntries.push({ num: 'Fig 3.5', title: `Weather Context Map of ${farm.name}`, pageNum: pFig })
+    figEntries.push({ num: 'Fig 3.5', title: `Meteorological & Agro-Climatic Water Balance of ${farm.name}`, pageNum: pFig })
     pushPage(
       'fig3_5',
       `
-      <h2 class="section-title">3.8 Meteorological &amp; Agro-Climatic Context</h2>
-      <p>Figure 3.5 shows the parcel location for weather context. SEVA·GIS sources weather values from the Open-Meteo gridded reanalysis for the farm coordinates rather than from physical stations, and no station marker is drawn because no station-coordinate dataset is bundled. Weather values (when present on the farm card) are shown in the app itself.</p>
+      <h2 class="section-title">3.8 Meteorological &amp; Agro-Climatic Context (Past, Live &amp; Projected)</h2>
+      <p>Figure 3.5 summarizes site-coordinate Open-Meteo telemetry comparing past 7-day recorded precipitation and ET₀ against the 7-day forecast rainfall, temperature envelope, vapour pressure deficit (VPD), and root-zone soil moisture.</p>
       <figure class="academic-figure">
         ${fig3_5_Svg}
-        <figcaption class="figure-caption">Fig 3.5: Weather context map of ${esc(farm.name)}</figcaption>
-        <div class="figure-source">Source: Open-Meteo gridded reanalysis (values shown in-app) - Esri World Imagery base map</div>
-      </figure>
-    `
-    )
-  }
-
-  // Fig 3.6: Ground Discharge Station Map - directly matching 2.jpeg in MAPS REF
-  if (opts.maps.includes('discharge')) {
-    const fig3_6_Svg = renderGroundDischargeStationMapSvg(view, ring, farm.name, makeLayerContent('stations'))
-    const pFig = curPageNum
-    figEntries.push({ num: 'Fig 3.6', title: `Hydrology Context Map of ${farm.name}`, pageNum: pFig })
-    pushPage(
-      'fig3_6',
-      `
-      <h2 class="section-title">3.9 Hydrology Context</h2>
-      <p>Figure 3.6 shows the study area over the satellite base map. SEVA·GIS does not bundle a published gauging-station or stream-network dataset, so no stations or stream reaches are drawn; attach an external hydrography source to populate this context map.</p>
-      <figure class="academic-figure">
-        ${fig3_6_Svg}
-        <figcaption class="figure-caption">Fig 3.6: Hydrology context map of ${esc(farm.name)}</figcaption>
-        <div class="figure-source">Source: Esri World Imagery base map - no streamflow gauge dataset included</div>
+        <figcaption class="figure-caption">Fig 3.5: Meteorological &amp; Agro-Climatic Profile of ${esc(farm.name)}</figcaption>
+        <div class="figure-source">Source: Open-Meteo ECMWF IFS / ERA5-Land NWP Grid (CC BY 4.0)</div>
       </figure>
     `
     )
@@ -1365,7 +1379,7 @@ export async function buildReport(
       <rect x="12" y="42" width="12" height="8" fill="#a6d96a"/><text x="30" y="49" font-family="'Times New Roman',serif" font-size="9" fill="#10231b">Good Green Cover (0.50–0.60)</text>
       <rect x="12" y="56" width="12" height="8" fill="#fee08b"/><text x="30" y="63" font-family="'Times New Roman',serif" font-size="9" fill="#10231b">Moderate Vigor (0.35–0.50)</text>
       <rect x="12" y="70" width="12" height="8" fill="#d73027"/><text x="30" y="77" font-family="'Times New Roman',serif" font-size="9" fill="#10231b">Stressed / Fallow (&lt; 0.35)</text>`
-    const fig4_1_Svg = render2dCartographicMap('Fig 4.1', `Canopy Vigor & Vegetation Health Zonation (NDVI)`, view, ring, makeLayerContent('ndvi', 'rgba(26, 152, 80, 0.3)'), fig4_1_Legend, 'Source: Sentinel-2 L2A Radiometric BOA Surface Reflectance')
+    const fig4_1_Svg = render2dCartographicMap('Fig 4.1', `Canopy Vigor & Vegetation Health Zonation (NDVI)`, view, ring, makeLayerContent('ndvi', 'rgba(26, 152, 80, 0.3)'), fig4_1_Legend, 'Source: Sentinel-2 L2A Radiometric BOA Surface Reflectance', { legendW: 215, legendH: 90 })
     const pFig = curPageNum
     figEntries.push({ num: 'Fig 4.1', title: `Canopy Vigor & Vegetation Health Zonation (NDVI)`, pageNum: pFig })
     pushPage(
@@ -1380,14 +1394,14 @@ export async function buildReport(
     )
   }
 
-  // Fig 4.2: Leaf Moisture NDMI
+  // Fig 4.2: Leaf Moisture NDMI (BRN_BLU palette matching indicators.ts exact raster ramp)
   if (opts.maps.includes('ndmi')) {
     const fig4_2_Legend = `<text x="12" y="18" font-family="'Times New Roman',serif" font-size="11" font-weight="700" fill="#10231b">Canopy Water (NDMI)</text>
-      <rect x="12" y="28" width="12" height="8" fill="#08519c"/><text x="30" y="35" font-family="'Times New Roman',serif" font-size="9" fill="#10231b">High Moisture (&gt; 0.40)</text>
-      <rect x="12" y="44" width="12" height="8" fill="#4292c6"/><text x="30" y="51" font-family="'Times New Roman',serif" font-size="9" fill="#10231b">Adequate Hydration (0.20–0.40)</text>
-      <rect x="12" y="60" width="12" height="8" fill="#fdae6b"/><text x="30" y="67" font-family="'Times New Roman',serif" font-size="9" fill="#10231b">Moderate Moisture (0.05–0.20)</text>
-      <rect x="12" y="76" width="12" height="8" fill="#e6550d"/><text x="30" y="83" font-family="'Times New Roman',serif" font-size="9" fill="#10231b">Water Deficit (&lt; 0.05)</text>`
-    const fig4_2_Svg = render2dCartographicMap('Fig 4.2', `Leaf Moisture & Canopy Hydration Zonation (NDMI)`, view, ring, makeLayerContent('ndmi', 'rgba(8, 81, 156, 0.3)'), fig4_2_Legend, 'Source: Sentinel-2 L2A NIR (B08) & SWIR (B11) Bands')
+      <rect x="12" y="28" width="12" height="8" fill="#01665e"/><text x="30" y="35" font-family="'Times New Roman',serif" font-size="9" fill="#10231b">High Moisture (&gt; 0.35)</text>
+      <rect x="12" y="44" width="12" height="8" fill="#80cdc1"/><text x="30" y="51" font-family="'Times New Roman',serif" font-size="9" fill="#10231b">Adequate Hydration (0.15–0.35)</text>
+      <rect x="12" y="60" width="12" height="8" fill="#dfc27d"/><text x="30" y="67" font-family="'Times New Roman',serif" font-size="9" fill="#10231b">Moderate Moisture (0.00–0.15)</text>
+      <rect x="12" y="76" width="12" height="8" fill="#8c510a"/><text x="30" y="83" font-family="'Times New Roman',serif" font-size="9" fill="#10231b">Water Deficit (&lt; 0.00)</text>`
+    const fig4_2_Svg = render2dCartographicMap('Fig 4.2', `Leaf Moisture & Canopy Hydration Zonation (NDMI)`, view, ring, makeLayerContent('ndmi', 'rgba(1, 102, 94, 0.3)'), fig4_2_Legend, 'Source: Sentinel-2 L2A NIR (B08) & SWIR (B11) Bands', { legendW: 222, legendH: 94 })
     const pFig = curPageNum
     figEntries.push({ num: 'Fig 4.2', title: `Leaf Moisture & Canopy Hydration Zonation (NDMI)`, pageNum: pFig })
     pushPage(
@@ -1404,26 +1418,31 @@ export async function buildReport(
     )
   }
 
-  // Additional selected analysis lab parameters (e.g. NDWI, EVI, NDRE, BSI, Slope, TWI)
+  // Additional selected analysis lab parameters (Slope, NDWI, EVI, NDRE, BSI, TWI) — sequentially numbered Fig 4.3+
   let addFigIdx = 3
-  const otherSelectedInds = opts.maps.filter(m => !['fresh', 'terrain', 'lulc', 'soil', 'stations', 'ndvi', 'ndmi'].includes(m))
+  const skippedLegacyIds = new Set(['fresh', 'terrain', 'lulc', 'soil', 'stations', 'ndvi', 'ndmi', 'discharge', 'water_balance', 'calibration', 'sensitivity'])
+  const otherSelectedInds = opts.maps.filter(m => !skippedLegacyIds.has(m))
   for (const mId of otherSelectedInds) {
     const indObj = INDICATORS.find(i => i.id === mId)
     if (indObj) {
       const figNum = `Fig 4.${addFigIdx++}`
       const figTitle = `${indObj.name} Analytical Zonation Map`
-      const indLegend = `<text x="12" y="20" font-family="'Times New Roman',serif" font-size="11" font-weight="700" fill="#10231b">${indObj.name} Legend</text>
-        <defs>
-          <linearGradient id="${mId}-ramp" x1="0" y1="0" x2="1" y2="0">
-            <stop offset="0%" stop-color="#2d6a4f"/>
-            <stop offset="50%" stop-color="#e9c46a"/>
-            <stop offset="100%" stop-color="#e76f51"/>
-          </linearGradient>
-        </defs>
-        <rect x="12" y="32" width="140" height="8" rx="2" fill="url(#${mId}-ramp)"/>
-        <text x="12" y="54" font-family="'Times New Roman',serif" font-size="9" fill="#10231b">Low: ${indObj.range?.[0] !== undefined ? indObj.range[0] : '—'}</text>
-        <text x="152" y="54" text-anchor="end" font-family="'Times New Roman',serif" font-size="9" fill="#10231b">High: ${indObj.range?.[1] !== undefined ? indObj.range[1] : '—'}</text>`
-      const svgMap = render2dCartographicMap(figNum, figTitle, view, ring, makeLayerContent(mId), indLegend, `Source: SEVA·GIS Native Radiometric Pipeline (${indObj.source})`)
+      const indLegend = mId === 'slope'
+        ? `<text x="12" y="18" font-family="'Times New Roman',serif" font-size="11" font-weight="700" fill="#10231b">Slope Gradient (° / %)</text>
+           <rect x="12" y="28" width="12" height="8" fill="#f7fcb9" stroke="#10231b" stroke-width="0.4"/><text x="30" y="35" font-family="'Times New Roman',serif" font-size="9" fill="#10231b">Gentle (0–2° / 0–3.5%)</text>
+           <rect x="12" y="43" width="12" height="8" fill="#addd8e" stroke="#10231b" stroke-width="0.4"/><text x="30" y="50" font-family="'Times New Roman',serif" font-size="9" fill="#10231b">Mild (2–5° / 3.5–8.7%)</text>
+           <rect x="12" y="58" width="12" height="8" fill="#fdae61" stroke="#10231b" stroke-width="0.4"/><text x="30" y="65" font-family="'Times New Roman',serif" font-size="9" fill="#10231b">Moderate (5–10° / 8.7–17.6%)</text>
+           <rect x="12" y="73" width="12" height="8" fill="#a50026" stroke="#10231b" stroke-width="0.4"/><text x="30" y="80" font-family="'Times New Roman',serif" font-size="9" fill="#10231b">Steep (&gt; 10° / &gt; 17.6%)</text>`
+        : `<text x="12" y="20" font-family="'Times New Roman',serif" font-size="11" font-weight="700" fill="#10231b">${esc(indObj.name)} Legend</text>
+          <defs>
+            <linearGradient id="${mId}-ramp" x1="0" y1="0" x2="1" y2="0">
+              ${(indObj.ramp || ['#2d6a4f', '#e9c46a', '#e76f51']).map((c, idx, arr) => `<stop offset="${(idx / Math.max(1, arr.length - 1)) * 100}%" stop-color="${c}"/>`).join('')}
+            </linearGradient>
+          </defs>
+          <rect x="12" y="32" width="160" height="9" rx="2" fill="url(#${mId}-ramp)" stroke="#10231b" stroke-width="0.5"/>
+          <text x="12" y="55" font-family="'Times New Roman',serif" font-size="9" fill="#10231b">Low: ${indObj.range?.[0] !== undefined ? indObj.range[0] : '—'}${indObj.unit ? ' ' + indObj.unit : ''}</text>
+          <text x="172" y="55" text-anchor="end" font-family="'Times New Roman',serif" font-size="9" fill="#10231b">High: ${indObj.range?.[1] !== undefined ? indObj.range[1] : '—'}${indObj.unit ? ' ' + indObj.unit : ''}</text>`
+      const svgMap = render2dCartographicMap(figNum, figTitle, view, ring, makeLayerContent(mId), indLegend, `Source: SEVA·GIS Native Radiometric Pipeline (${indObj.source})`, { legendW: mId === 'slope' ? 215 : 196, legendH: mId === 'slope' ? 92 : 70 })
       const pFig = curPageNum
       figEntries.push({ num: figNum, title: figTitle, pageNum: pFig })
       pushPage(
@@ -1449,10 +1468,10 @@ export async function buildReport(
         const figNum = `Fig 4.${addFigIdx++}`
         const figTitle = `${bsChoice.name} Band Symbology (${bsChoice.bands})`
         const bsLegend = `<text x="12" y="20" font-family="'Times New Roman',serif" font-size="11" font-weight="700" fill="#10231b">Band Symbology</text>
-          <text x="12" y="36" font-family="'Times New Roman',serif" font-size="9.5" fill="#10231b">${bsChoice.name}</text>
-          <text x="12" y="52" font-family="'Times New Roman',serif" font-size="9" fill="#555">Bands: ${bsChoice.bands}</text>
+          <text x="12" y="36" font-family="'Times New Roman',serif" font-size="9.5" fill="#10231b">${esc(bsChoice.name)}</text>
+          <text x="12" y="52" font-family="'Times New Roman',serif" font-size="9" fill="#555">Bands: ${esc(bsChoice.bands)}</text>
           <text x="12" y="68" font-family="'Times New Roman',serif" font-size="8.5" fill="#2d6a4f">10m BOA Reflectance</text>`
-        const svgMap = render2dCartographicMap(figNum, figTitle, view, ring, makeLayerContent(bsId), bsLegend, `Source: Sentinel-2 L2A Multi-Spectral Surface Reflectance (${bsChoice.bands})`)
+        const svgMap = render2dCartographicMap(figNum, figTitle, view, ring, makeLayerContent(bsId), bsLegend, `Source: Sentinel-2 L2A Multi-Spectral Surface Reflectance (${bsChoice.bands})`, { legendW: 196, legendH: 82 })
         const pFig = curPageNum
         figEntries.push({ num: figNum, title: figTitle, pageNum: pFig })
         pushPage(
@@ -1471,132 +1490,32 @@ export async function buildReport(
     }
   }
 
-  // Fig 4.1 & 4.2: Landuse Summary & Water Balance Report
-  if (opts.maps.includes('water_balance')) {
-    const fig4_1_Svg = renderLanduseSummaryChartSvg(farm.name)
-    const pFig4_1 = curPageNum
-    figEntries.push({ num: 'Fig 4.1', title: `Water used in different forms by different Landuse in Study Area Catchment (${farm.name})`, pageNum: pFig4_1 })
-    pushPage(
-      'fig4_1_water_summary',
-      `
-      <h2 class="section-title">4.3 Landuse Water Utilization Summary</h2>
-      <p>Figure 4.1 would summarize how rainfall splits into surface runoff, groundwater return flow and evapotranspiration by landuse. That split is a modelled result: it needs a calibrated hydrological model (SWAT-class) with observed streamflow records, which SEVA·GIS does not run on the device. The figure therefore stays empty and states the reason, instead of drawing invented proportions.</p>
-      <figure class="academic-figure">
-        ${fig4_1_Svg}
-        <figcaption class="figure-caption">Fig 4.1: Water used in different forms by different Landuse in Study Area Catchment (${esc(farm.name)})</figcaption>
-        <div class="figure-source">Source: awaiting a calibrated SWAT-class model run - not produced on device</div>
-      </figure>
-    `
-    )
-
-    const fig4_2_Svg = renderWaterBalanceReportSvg(farm.name)
-    const pFig4_2 = curPageNum
-    figEntries.push({ num: 'Fig 4.2', title: `Water Balance Report & Sub-surface Flow Cycle (${farm.name})`, pageNum: pFig4_2 })
-    pushPage(
-      'fig4_2_water_report',
-      `
-      <h2 class="section-title">4.4 Continuous Water Balance Cycle &amp; Hydrological Budget</h2>
-      <p>Figure 4.2 would present the continuous water balance budget (precipitation, evapotranspiration, runoff, percolation, return flow and Curve Number). Each of these is a modelled quantity: SEVA·GIS does not run a calibrated hydrological model on the device, so the figure states "Data unavailable" until a real model run or observed streamflow is attached.</p>
-      <figure class="academic-figure">
-        ${fig4_2_Svg}
-        <figcaption class="figure-caption">Fig 4.2: Water Balance Report &amp; Hydrological Budget (${esc(farm.name)})</figcaption>
-        <div class="figure-source">Source: awaiting a calibrated SWAT-class model run - not produced on device</div>
-      </figure>
-    `
-    )
-  }
-
-  // Fig 4.3: Calibration Output in SWAT-CUP
-  if (opts.maps.includes('calibration')) {
-    const fig4_3_Svg = renderCalibrationHydrographSvg()
-    const pFig4_3 = curPageNum
-    figEntries.push({ num: 'Fig 4.3', title: 'Calibration Output in SWAT-CUP (Streamflow Hydrograph)', pageNum: pFig4_3 })
-    pushPage(
-      'fig4_3_calibration',
-      `
-      <h2 class="section-title">4.5 Hydrological Calibration Output in SWAT-CUP</h2>
-      <p>Figure 4.3 would compare observed and simulated monthly streamflow with the 95% prediction uncertainty band. No SWAT-CUP calibration run has been recorded for this area of interest, so the observed line, the simulated line and the uncertainty band are not drawn and the fit statistics (NSE, R², PBIAS) are withheld. They appear only after a real calibration run on observed discharge.</p>
-      <figure class="academic-figure">
-        ${fig4_3_Svg}
-        <figcaption class="figure-caption">Fig 4.3: Calibration output in SWAT-CUP</figcaption>
-        <div class="figure-source">Source: awaiting a real SWAT-CUP calibration run - no numbers are invented</div>
-      </figure>
-    `
-    )
-  }
-
-  // Fig 4.7: Global Sensitivity Analysis
-  if (opts.maps.includes('sensitivity') || opts.includeCharts !== false) {
-    const fig4_7_Svg = renderSufi2SensitivitySvg()
-    const pFig4_7 = curPageNum
-    figEntries.push({ num: 'Fig 4.7', title: 'Global Sensitivity Analysis showing p-value and t-stat (SUFI-2)', pageNum: pFig4_7 })
-    pushPage(
-      'fig4_7_sensitivity',
-      `
-      <h2 class="section-title">4.6 Global Parameter Sensitivity Ranking (SUFI-2)</h2>
-      <p>Figure 4.7 lists the SWAT calibration parameters that a SUFI-2 sensitivity analysis would rank, together with their standard literature valid ranges. The t-stat and p-value ranking itself is produced only by a completed SUFI-2 run (SWAT-CUP) against observed streamflow; no such run exists for this area of interest, so every parameter is marked "Not calibrated".</p>
-      <figure class="academic-figure">
-        ${fig4_7_Svg}
-        <figcaption class="figure-caption">Fig 4.7: Sensitivity Analysis showing p-value and t-stat</figcaption>
-        <div class="figure-source">Ranges: standard SWAT calibration bounds (Abbaspour et al.) - ranking pending a real SUFI-2 run</div>
-      </figure>
-    `
-    )
-  }
-
-  // Tables: Hydrology & Multi-Spectral Statistics (if selected)
+  // Tables: Multi-Spectral Statistics, Soil/Weather Summary & Session Trajectories (Zero uncalibrated empty placeholders)
   if (opts.includeTables !== false) {
     const pTab1 = curPageNum
-    tableEntries.push({ num: 'Table 4.1', title: 'Hydrological Calibration Performance Metrics (SUFI-2)', pageNum: pTab1 })
-    tableEntries.push({ num: 'Table 4.2', title: 'Annual Continuous Hydrological Water Budget Matrix', pageNum: pTab1 })
-    tableEntries.push({ num: 'Table 4.3', title: 'Multi-Spectral Indicator Statistics & Agronomic Diagnostic Verdicts', pageNum: pTab1 })
-    tableEntries.push({ num: 'Table 4.4', title: '6-Session Comparative Estimation & Historical Trajectory', pageNum: pTab1 })
+    tableEntries.push({ num: 'Table 4.1', title: 'Multi-Spectral Indicator Statistics & Agronomic Diagnostic Verdicts', pageNum: pTab1 })
+    tableEntries.push({ num: 'Table 4.2', title: '6-Session Comparative Estimation & Historical Trajectory', pageNum: pTab1 })
     pushPage(
       'tables_p1',
       `
-      <h2 class="section-title">4.4 Hydrological Water Balance &amp; Session Trajectories</h2>
-      <p>Table 4.3 and Table 4.4 contain measured satellite and session data. Modelled hydrological quantities (Tables 4.1 and 4.2) are marked "Data unavailable" because no calibrated model run exists for this area of interest - they are never estimated.</p>
+      <h2 class="section-title">4.3 Multi-Spectral Statistics &amp; Session Trajectories</h2>
+      <p>Table 4.1 and Table 4.2 consolidate measured Sentinel-2 surface reflectance indices and multi-session field observations across ${esc(farm.name)}.</p>
 
-      <p class="table-caption">Table 4.1: Hydrological Calibration Performance Metrics (SUFI-2)</p>
-      <table class="academic-table">
-        <thead>
-          <tr><th>Evaluation Metric</th><th>Calculated Value</th><th>Acceptable Criteria</th><th>Calibration Performance Rating</th></tr>
-        </thead>
-        <tbody>
-          <tr><td>Coefficient of Determination (R²)</td><td><b>Data unavailable</b></td><td>&gt; 0.60</td><td>Pending a real SWAT-CUP calibration run</td></tr>
-          <tr><td>Nash-Sutcliffe Efficiency (NSE)</td><td><b>Data unavailable</b></td><td>&gt; 0.50</td><td>Pending a real SWAT-CUP calibration run</td></tr>
-          <tr><td>Percent Bias (PBIAS)</td><td><b>Data unavailable</b></td><td>&lt; &plusmn;15%</td><td>Pending a real SWAT-CUP calibration run</td></tr>
-          <tr><td>Kling-Gupta Efficiency (KGE)</td><td><b>Data unavailable</b></td><td>&gt; 0.60</td><td>Pending a real SWAT-CUP calibration run</td></tr>
-        </tbody>
-      </table>
-      <div class="table-source">Criteria: Moriasi et al. (2007) benchmark ranges - values withheld until a calibration run exists</div>
-
-      <p class="table-caption">Table 4.2: Annual Continuous Hydrological Water Budget</p>
-      <table class="academic-table">
-        <thead>
-          <tr><th>Water Budget Component</th><th>Annual Depth (mm)</th><th>Monsoon Depth (mm)</th><th>Winter / Rabi (mm)</th><th>Summer / Zaid (mm)</th><th>% of Total Precipitation</th></tr>
-        </thead>
-        <tbody>
-          <tr><td colspan="6" style="text-align: center; font-weight: 700; color: #b45309;">Data unavailable - the water budget is a modelled result and no calibrated SWAT-class run exists for this area of interest. SEVA·GIS does not fill this table with estimates.</td></tr>
-        </tbody>
-      </table>
-      <div class="table-source">Source: awaiting a calibrated SWAT-class model run</div>
-
-      <p class="table-caption">Table 4.3: Multi-Spectral Indicator Statistics &amp; Agronomic Verdicts</p>
+      <p class="table-caption">Table 4.1: Multi-Spectral Indicator Statistics &amp; Agronomic Verdicts</p>
       <table class="academic-table">
         <thead>
           <tr><th>Spectral Index</th><th>Formula</th><th>Mean Value</th><th>Min – Max Range</th><th>Agronomic Diagnostic Verdict</th></tr>
         </thead>
         <tbody>
-          <tr><td><b>NDVI</b> (Canopy Vigor)</td><td>(B08-B04)/(B08+B04)</td><td><b>${an.ndvi.mean.toFixed(2)}</b></td><td>${an.ndvi.min.toFixed(2)} to ${an.ndvi.max.toFixed(2)}</td><td>Dense green cover in the measured scene (share of pixels above the app's green-cover flags)</td></tr>
-          <tr><td><b>NDMI</b> (Leaf Moisture)</td><td>(B08-B11)/(B08+B11)</td><td><b>${an.ndmi.mean.toFixed(2)}</b></td><td>${an.ndmi.min.toFixed(2)} to ${an.ndmi.max.toFixed(2)}</td><td>Canopy moisture signal from this scene; compare across dates rather than in isolation</td></tr>
-          <tr><td><b>NDWI</b> (Surface Water)</td><td>(B03-B08)/(B03+B08)</td><td><b>${an.ndwi.mean.toFixed(2)}</b></td><td>${an.ndwi.min.toFixed(2)} to ${an.ndwi.max.toFixed(2)}</td><td>Open-water indicator for this scene; negative values are normal for dry land</td></tr>
-          <tr><td><b>Stress Share</b></td><td>Pixels &lt; 0.35 NDVI</td><td><b>${an.stressPct.toFixed(1)}%</b></td><td>Localized patch</td><td>Walk these patches and check crop stage, pests, drainage and soil - one image cannot tell the cause</td></tr>
+          <tr><td><b>NDVI</b> (Canopy Vigor)</td><td>(B08-B04)/(B08+B04)</td><td><b>${an.ndvi.mean.toFixed(2)}</b></td><td>${an.ndvi.min.toFixed(2)} to ${an.ndvi.max.toFixed(2)}</td><td>Green cover signal from clear pixels in this pass</td></tr>
+          <tr><td><b>NDMI</b> (Leaf Moisture)</td><td>(B08-B11)/(B08+B11)</td><td><b>${an.ndmi.mean.toFixed(2)}</b></td><td>${an.ndmi.min.toFixed(2)} to ${an.ndmi.max.toFixed(2)}</td><td>Canopy liquid water signal; compare across dates</td></tr>
+          <tr><td><b>NDWI</b> (Surface Water)</td><td>(B03-B08)/(B03+B08)</td><td><b>${an.ndwi.mean.toFixed(2)}</b></td><td>${an.ndwi.min.toFixed(2)} to ${an.ndwi.max.toFixed(2)}</td><td>Open-water indicator; negative values normal on drained soils</td></tr>
+          <tr><td><b>Stress Share</b></td><td>Pixels &lt; 0.35 NDVI</td><td><b>${an.stressPct.toFixed(1)}%</b></td><td>Localized patch</td><td>Inspect flagged zones on site for water, nutrient, or crop-stage cause</td></tr>
         </tbody>
       </table>
       <div class="table-source">Source: SEVA·GIS Spectral Analysis Pipeline (scene ${esc(an.scene.id)})</div>
 
-      <p class="table-caption">Table 4.4: Session Comparative Estimation &amp; Historical Trajectory</p>
+      <p class="table-caption">Table 4.2: Session Comparative Estimation &amp; Historical Trajectory</p>
       <table class="academic-table">
         <thead>
           <tr><th>Session</th><th>Observation Date</th><th>NDVI Mean</th><th>NDMI Mean</th><th>Stress %</th><th>Rainfall (mm)</th><th>Stage / Role</th></tr>
@@ -1664,13 +1583,13 @@ export async function buildReport(
 
     <h2 class="section-title">${lang === 'te' ? '5.2 ఆచరణాత్మక సిఫార్సులు' : lang === 'hi' ? '5.2 व्यावहारिक अनुशंसाएं' : '5.2 Actionable Recommendations'}</h2>
     <div style="background: #f7faf5; border-left: 4pt solid #2d6a4f; padding: 12pt 16pt; margin: 14pt 0; font-size: 11pt;">
-      <p class="no-indent"><b>${lang === 'te' ? '1. ఖచ్చితమైన నీటిపారుదల షెడ్యూల్:' : lang === 'hi' ? '1. सटीक सिंचाई निर्धारण:' : '1. Precision Irrigation Scheduling:'}</b> ${esc(irrAdvice.title)} — ${esc(irrAdvice.bullets.join('; '))}.</p>
+      <p class="no-indent"><b>${lang === 'te' ? '1. నీటిపారుదల పరిశీలన:' : lang === 'hi' ? '1. सिंचाई जांच:' : '1. Water Balance &amp; Irrigation Check:'}</b> ${esc(irrSummaryText)}</p>
       <p class="no-indent" style="margin-top: 8pt;"><b>${lang === 'te' ? '2. నత్రజని వేరియబుల్ రేట్ అప్లికేషన్ (VRA):' : lang === 'hi' ? '2. नाइट्रोजन का परिवर्तनीय दर अनुप्रयोग (VRA):' : '2. Variable Rate Application (VRA) of Nitrogen:'}</b> ${lang === 'te'
         ? 'NDVI/NDMI పటాలు పొలంలో పంట ఎక్కడ భిన్నంగా ఉందో చూపిస్తాయి. ఎక్కువ పచ్చదనం ఉన్న భాగాల్లో మీ సాధారణ పద్ధతిని అనుసరించండి; తక్కువ పచ్చదనం ఉన్న భాగాల్లో కారణాన్ని ముందుగా క్షేత్రంలో నిర్ధారించండి (నీరు, పురుగులు, డ్రెయినేజ్, పోషకాలు) - ఎరువుల మోతాదులను SEVA·GIS సూచించదు.'
         : lang === 'hi'
         ? 'NDVI/NDMI मानचित्र दिखाते हैं कि खेत में फसल कहाँ भिन्न है। अधिक हरियाली वाले भागों में अपनी सामान्य विधि अपनाएं; कम हरियाली वाले भागों में पहले खेत पर कारण जांचें (पानी, कीट, जलनिकासी, पोषक तत्व) - SEVA·GIS उर्वरक मात्राएं निर्धारित नहीं करता।'
         : 'The NDVI/NDMI maps show where the crop differs across the field. In the higher-vigour zones follow your normal practice for this crop and stage; in the lower-vigour zones verify the cause first (water, pests, drainage, nutrients) before changing any fertilizer dose. SEVA·GIS does not prescribe kg/ha fertilizer rates.'}</p>
-      <p class="no-indent" style="margin-top: 8pt;"><b>${lang === 'te' ? '3. నేల &amp; భూసార పరిరక్షణ:' : lang === 'hi' ? '3. भूमि एवं मृदा संरक्षण:' : '3. Land &amp; Soil Conservation:'}</b> ${esc(conAdvice.title)} — ${esc(conAdvice.bullets.join('; '))}.</p>
+      <p class="no-indent" style="margin-top: 8pt;"><b>${lang === 'te' ? '3. నేల &amp; భూసార పరిరక్షణ:' : lang === 'hi' ? '3. भूमि एवं मृदा संरक्षण:' : '3. Land &amp; Soil Conservation:'}</b> ${esc(conSummaryText)}</p>
     </div>
 
     <h2 class="section-title">${lang === 'te' ? '5.4 పరిమితులు మరియు భవిష్యత్ పరిధి' : lang === 'hi' ? '5.4 सीमाएं एवं भावी संभावनाएं' : '5.4 Limitations and Future Scope'}</h2>
@@ -1980,6 +1899,22 @@ export async function buildReport(
       .page-break, .page-cover {
         box-shadow: 0 0 10px rgba(0,0,0,0.1);
         margin-bottom: 24px;
+      }
+    }
+    @media print {
+      body {
+        background: #ffffff;
+        padding: 0;
+      }
+      .report-dossier {
+        box-shadow: none;
+        max-width: none;
+      }
+      .page-break, .page-cover {
+        padding: 0;
+        min-height: auto;
+        box-shadow: none;
+        margin-bottom: 0;
       }
     }
   `

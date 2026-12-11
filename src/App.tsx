@@ -4,7 +4,7 @@ import LogoLoader from './LogoLoader'
 import PopTheTeamModal from './PopTheTeamModal'
 import SecurityBreachAuditModal from './components/SecurityBreachAuditModal'
 import { recordPortalAccessTelemetry, recordUserLogin } from './services/securityAuditService'
-import { AlertTriangle, ArrowDownToLine, ArrowUpRight, Bell, BookOpen, Check, ChevronDown, ChevronRight, CloudSun, Droplets, ExternalLink, Globe2, HelpCircle, Layers, Leaf, MapPinned, Mountain, Navigation, Plus, RefreshCw, Trash2, Search, Settings2, LogOut, ShieldCheck, Sprout, X, Maximize2, Minimize2, LocateFixed, Pencil, Upload } from 'lucide-react'
+import { AlertTriangle, ArrowDownToLine, ArrowUpRight, Bell, BookOpen, Check, ChevronDown, ChevronRight, CloudSun, Droplets, ExternalLink, FlaskConical, Globe2, HelpCircle, Info, Layers, Leaf, MapPinned, Mountain, Navigation, Plus, Radar, RefreshCw, Trash2, Search, Settings2, LogOut, ShieldCheck, Sprout, X, Maximize2, Minimize2, LocateFixed, Pencil, Upload } from 'lucide-react'
 
 import { mergeWeekly, weeklyRecords, type WeekRec } from './lib/seva'
 import AddFarm, { type NewFarm } from './AddFarm'
@@ -62,8 +62,9 @@ const DroneReportDossier = lazyWithRetry(() => import('./DroneReportDossier'))
 const ResponsivelyStudio = lazyWithRetry(() => import('./components/ResponsivelyStudio'))
 const AppStoreScreenshotStudio = lazyWithRetry(() => import('./components/AppStoreScreenshotStudio'))
 import LiteShell from './components/LiteShell'
-import InlineHandyGpsBar from './components/InlineHandyGpsBar'
 import MobileBottomNav from './components/MobileBottomNav'
+import { computeObservationQuality } from './lib/observationQuality'
+import { fetchSentinel1Sar, type SarPass } from './lib/sar'
 
 function AoiShape({ farm }: { farm: Parameters<typeof farmRing>[0]; good?: boolean }) {
   const ring = farmRing(farm), k = Math.cos((ring[0][1] * Math.PI) / 180)
@@ -77,7 +78,7 @@ function AoiShape({ farm }: { farm: Parameters<typeof farmRing>[0]; good?: boole
   return <svg viewBox="0 0 48 48" width="100%" height="100%" aria-hidden="true"><image href={url} width="48" height="48" preserveAspectRatio="none"/><polygon points={pts} fill="none" stroke="#fff" strokeWidth="1.6" strokeLinejoin="round"/><polygon points={pts} fill="none" stroke="#0008" strokeWidth=".5" strokeLinejoin="round"/></svg>
 }
 import SceneBar from './SceneBar'
-import { analyze, barsFromStat, classify, constructionSuitability, farmNeedsAttention, farmStatus, irrigationAdvice, type Advice, type Analysis, type SceneOpts } from './lib/seva'
+import { analyze, barsFromStat, classify, farmNeedsAttention, farmStatus, type Analysis, type SceneOpts } from './lib/seva'
 
 type Farm = { id: string; name: string; location: string; crop: string; area: number; lat: number; lon: number; status: string; ndvi?: number; moisture?: number; rain?: number; elevation?: number; sample: boolean; analysis?: Analysis; polygon?: [number, number][]; passes?: WeekRec[] }
 type Zone = { lat: number; lon: number; ndvi?: number; ndmi?: number }
@@ -106,14 +107,11 @@ const DEFAULT_SECTION_ORDER = [
   'crop-journal',
   'health-score',
   'field-intelligence',
-  'numbers-guide',
-  'advice-grid',
   'agro-water',
   'village-view',
-  'gis-export',
-  'intelligence-lab',
   'measurement-tools',
-  'weekly-records',
+  'gis-export',
+  'research-lab',
 ]
 
 function BrandLogo() {
@@ -121,10 +119,12 @@ function BrandLogo() {
   return <img className="brand-logo-image" src={brandLogo} alt={t('shell.logoAlt')} onError={(e) => { e.currentTarget.src = '/logo.png' }} />
 }
 
+const MAX_MOBILE_FARMS = 5
+
 export default function App() {
   const { who, signOut } = useAccount()
   const { lang, t } = useI18n()
-  const { mode, setMode, isApp, canSwitchMode } = useUIMode()
+  const { mode, isApp } = useUIMode()
   const effectiveMode = isApp ? 'lite' : mode
   useEffect(() => {
     window.dispatchEvent(new CustomEvent('seva-tour-close'))
@@ -136,7 +136,9 @@ export default function App() {
       if (saved) {
         const parsed = JSON.parse(saved)
         if (Array.isArray(parsed) && parsed.length > 0) {
-          const valid = parsed.filter((x: Farm) => x && typeof x === 'object' && x.id && x.id !== 'chanderi-farm-1')
+          const valid = parsed.filter(
+            (x: Farm) => x && typeof x === 'object' && x.id && !x.sample && x.id !== 'chanderi-farm-1' && x.name !== 'My GPS Field Boundary'
+          )
           if (valid.length > 0) return valid
         }
       }
@@ -144,6 +146,12 @@ export default function App() {
     return initialFarms
   })
   const [selected, setSelected] = useState(farms[0]?.id || '')
+  const [parcelFilter, setParcelFilter] = useState<'all' | 'healthy' | 'review'>('all')
+  const [gpsAddCenter, setGpsAddCenter] = useState<{ lat: number; lon: number } | null>(null)
+  const [showAccuracyDetails, setShowAccuracyDetails] = useState(false)
+  const [researchLabOpen, setResearchLabOpen] = useState(false)
+  const [sarPasses, setSarPasses] = useState<SarPass[]>([])
+  const [sarUnavailable, setSarUnavailable] = useState<string>('')
 
   const handleDetectCurrentLocation = () => {
     if (!navigator.geolocation) {
@@ -154,30 +162,13 @@ export default function App() {
       (pos) => {
         const lat = Number(pos.coords.latitude.toFixed(6))
         const lon = Number(pos.coords.longitude.toFixed(6))
-        const delta = 0.0015
-        const newFarm: Farm = {
-          id: `field-${Date.now()}`,
-          name: 'My GPS Field Boundary',
-          location: `${lat > 0 ? lat.toFixed(4) + '° N' : Math.abs(lat).toFixed(4) + '° S'}, ${lon > 0 ? lon.toFixed(4) + '° E' : Math.abs(lon).toFixed(4) + '° W'}`,
-          crop: 'Paddy / General Crop',
-          area: 2.25,
-          lat,
-          lon,
-          polygon: [
-            [Number((lon - delta).toFixed(6)), Number((lat - delta).toFixed(6))],
-            [Number((lon + delta).toFixed(6)), Number((lat - delta).toFixed(6))],
-            [Number((lon + delta).toFixed(6)), Number((lat + delta).toFixed(6))],
-            [Number((lon - delta).toFixed(6)), Number((lat + delta).toFixed(6))]
-          ],
-          status: 'Awaiting satellite data',
-          sample: false
-        }
-        setFarms(current => [newFarm, ...current])
-        setSelected(newFarm.id)
-        refresh(newFarm)
+        setGpsAddCenter({ lat, lon })
+        setModal('add')
+        setMessage(t('gps.centeredAdd', `Centered boundary map at your live GPS (${lat.toFixed(4)}°, ${lon.toFixed(4)}°). Draw or walk your real field boundary.`))
       },
       (err) => {
         console.warn('GPS location lookup notice:', err.message)
+        setGpsAddCenter(null)
         setModal('add')
       },
       { timeout: 8000, enableHighAccuracy: true }
@@ -246,7 +237,39 @@ export default function App() {
   const farm = (selectedFarmOrNull || DEFAULT_FARM) as Farm
   const loading = !!farm && loadingFarmIds.includes(farm.id)
   const hi = useMemo(() => pickGreeting(who?.name || 'Guest', who?.id === 'guest' || who?.name === 'Guest', lang), [who?.name, who?.id, lang])
+  const observationQuality = useMemo(
+    () => computeObservationQuality({ analysis: farm?.analysis, polygonLength: farm?.polygon?.length ?? 0 }),
+    [farm?.analysis, farm?.polygon?.length]
+  )
   useEffect(() => { localStorage.setItem('seva-farms', JSON.stringify(farms)) }, [farms])
+
+  useEffect(() => {
+    if (!farm || !farm.polygon || farm.polygon.length < 3 || isApp) {
+      setSarPasses([])
+      setSarUnavailable('')
+      return
+    }
+    const ctrl = new AbortController()
+    fetchSentinel1Sar(farm, ctrl.signal)
+      .then(res => {
+        if (ctrl.signal.aborted) return
+        setSarPasses(res.passes)
+        setSarUnavailable(res.unavailableReason || '')
+      })
+      .catch(() => {
+        if (!ctrl.signal.aborted) {
+          setSarPasses([])
+          setSarUnavailable('Sentinel-1 GRD endpoint unreachable')
+        }
+      })
+    return () => ctrl.abort()
+  }, [farm?.id, farm?.polygon?.length, isApp])
+
+  useEffect(() => {
+    const handleOpenLab = () => setResearchLabOpen(true)
+    window.addEventListener('seva-open-research-lab', handleOpenLab)
+    return () => window.removeEventListener('seva-open-research-lab', handleOpenLab)
+  }, [])
 
   useEffect(() => {
     const handleAuthChange = () => setDriveConnected(isGoogleDriveConnected())
@@ -294,7 +317,7 @@ export default function App() {
 
   async function handleConnectGoogle() {
     try {
-      const res = await authenticateWithGoogle()
+      const res = await authenticateWithGoogle(who?.email, { includeDriveScope: true })
       if (res.success && res.user) {
         setDriveConnected(true)
         setMessage(`Google Drive connected (${res.user.email}). New exports will sync to the "SEVA GIS" Drive folder.`)
@@ -453,25 +476,25 @@ export default function App() {
     window.addEventListener('scroll', handleScroll, { passive: true })
     return () => window.removeEventListener('scroll', handleScroll)
   }, [])
-  async function refreshCard(title: string) {
+  async function refreshCard(id: string, displayTitle?: string) {
     if (!farm) return
-    setSpinningCard(title)
+    setSpinningCard(id)
     const cardCtrl = new AbortController()
     const timer = setTimeout(() => cardCtrl.abort(), 16000)
     try {
-      if (title === 'Vegetation health') {
+      if (id === 'veg') {
         const satellite = await analyze(farm, opts, cardCtrl.signal)
         setFarms(current => current.map(item => item.id === farm.id ? { ...item, analysis: satellite, ndvi: Number(satellite.ndvi.mean.toFixed(2)), status: farmStatus(satellite) } : item))
         setMessage('Vegetation health updated from Sentinel-2.')
       } else {
         const w = await loadWeather(farm, cardCtrl.signal)
         setFarms(current => current.map(item => item.id === farm.id ? { ...item, ...w } : item))
-        setMessage(`${title} updated.`)
+        setMessage(`${displayTitle || id} updated.`)
       }
     } catch (e) {
       if (cardCtrl.signal.aborted) return
-      console.warn(`Failed refreshing ${title}:`, e)
-      setMessage(`Could not refresh ${title}.`)
+      console.warn(`Failed refreshing ${id}:`, e)
+      setMessage(`Could not refresh ${displayTitle || id}.`)
     } finally {
       clearTimeout(timer)
       setTimeout(() => setSpinningCard(null), 700)
@@ -565,6 +588,11 @@ export default function App() {
     return () => window.removeEventListener('seva-update-farm', handleUpdate)
   }, [])
   function addBoundary({ name, crop, ring, measuredHa }: NewFarm & { measuredHa?: number }) {
+    if (isApp && farms.length >= MAX_MOBILE_FARMS) {
+      setModal('')
+      setMessage(t('lite.maxFarmsError', 'You can monitor up to 5 farms in the mobile app. Remove a saved plot to add a new one.'))
+      return
+    }
     const isPolygon = ring.length >= 3
     if (isPolygon) {
       let v = validateAoiGeometry(ring)
@@ -627,9 +655,8 @@ export default function App() {
   function exportReport() {
     const data = {
       ...farm,
-      irrigation: irrigationAdvice(farm),
-      construction: constructionSuitability(farm),
-      disclosure: 'Satellite indices come from Sentinel-2 L2A via Microsoft Planetary Computer and are cloud/shadow-masked with the SCL layer and clipped to the farm boundary. Weather may be a coarse Open-Meteo model estimate. Not a construction or irrigation certification.',
+      observationQuality,
+      disclosure: 'Satellite indices come from Sentinel-2 L2A via Microsoft Planetary Computer and are cloud/shadow-masked with the SCL layer and clipped to the farm boundary. Weather comes from Open-Meteo and soil estimates from ISRIC SoilGrids.',
       exported: new Date().toISOString()
     }
     const json = JSON.stringify(data, null, 2)
@@ -739,7 +766,7 @@ export default function App() {
             {modal === 'data' ? (
               <Suspense fallback={<div className="reveal-loading">{t('load.dataManager')}</div>}><DataManager /></Suspense>
             ) : modal === 'add' ? (
-              <AddFarm onAdd={addBoundary} onError={setMessage} />
+              <AddFarm onAdd={addBoundary} onError={setMessage} initialCenter={gpsAddCenter} />
             ) : modal === 'zone' ? (() => {
               const verdict = classify(zone ? zone.ndvi : farm?.analysis?.ndvi?.mean)
               return (
@@ -961,9 +988,132 @@ export default function App() {
       <div className="nav-label resources-label">{t('shell.resources').toUpperCase()}</div><nav><button onClick={() => setModal('sources')}><Globe2 size={19}/>{t('shell.dataSources')}<ArrowUpRight size={14}/></button><button onClick={() => setModal('data')}><ShieldCheck size={19}/>{t('shell.dataManager')}</button></nav>
       <div className="sidebar-bottom"><div className="service-card"><BrandLogo/><h4>{t('hero.line1')}<br/>{t('hero.openToEveryone')}</h4><p>{t('hero.line2')}</p><span>{t('hero.eyebrow')} <ArrowUpRight size={14}/></span></div><button className="help notranslate" onClick={() => { setPopTeamError(null); setPopTeamReason('User clicked Pop the Team from sidebar'); setShowPopTeam(true) }} style={{ color: '#fca5a5', border: '1px solid #7f1d1d', background: 'rgba(127, 29, 29, 0.2)' }}><AlertTriangle size={17} color="#f87171"/>{t('shell.popTeamAlt')}</button><div className="bottom-nav"><button type="button" className="help" onClick={() => setModal('guide')}><BookOpen size={17}/>{t('shell.fieldGuide')}</button><div className="profile"><div className="user-avatar">{(who?.name || 'G')[0].toUpperCase()}</div><div className="profile-name">{who?.name || 'Guest'}<small>{who?.email || 'Saved on this device'}</small></div><button type="button" aria-label="Settings" onClick={() => setModal('settings')}><Settings2 size={18}/></button></div><span className="open-badge" style={{ display: 'inline-flex', alignItems: 'center', gap: 7, fontSize: 10, color: '#b9cabe', margin: '10px 2px 6px' }}><span style={{ width: 5, height: 5, borderRadius: '50%', background: '#669853' }} /> {t('shell.poweredBy')}</span><div className="bottom-nav-actions" style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 8 }}><button type="button" className="help navi-guide-btn" data-tour-id="pro-navi-guide" onClick={() => window.dispatchEvent(new Event('seva-tour'))} style={{ flex: 1, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 6 }}><HelpCircle size={16}/><span>{t('shell.naviFieldGuide', 'NAVI Field Guide')}</span></button><button type="button" className="logout" data-tour-id="pro-signout" aria-label="Log out" title={t('shell.logout')} onClick={signOut}><LogOut size={16}/>{t('shell.logout')}</button></div></div></div>
     </aside>
-    <div className="main-shell"><header className="topbar"><div className="breadcrumb"><button className="mobile-menu" aria-label={t('shell.openNav')} onClick={() => setMenu(!menu)}><i className="fa-solid fa-bars-staggered"/></button><span className="top-brand notranslate" onClick={handleStealthLogoTap} style={{ cursor: 'pointer' }} translate="no"><img src={brandLogo} alt="" onError={(e) => { e.currentTarget.src = '/logo.png' }}/><Wordmark variant="pro"/><i className="fa-solid fa-satellite top-sat" aria-hidden="true"/></span><span className="crumb-text">{t('shell.workspace')}</span><ChevronRight size={14} className="crumb-text"/><strong>{nav}</strong></div><div className="topbar-right">{canSwitchMode && !isApp && (<div className="mode-toggle-pill" role="group" aria-label={t('mode.switchAria', 'Switch interface mode')} style={{ display: 'inline-flex', alignItems: 'center', padding: 3, borderRadius: 999, background: '#f1f5f9', border: '1px solid #cbd5e1', gap: 2 }}><button type="button" onClick={() => setMode('lite')} style={{ padding: '4px 10px', borderRadius: 999, border: 'none', fontSize: 11.5, fontWeight: 700, cursor: 'pointer', background: mode === 'lite' ? '#059669' : 'transparent', color: mode === 'lite' ? '#ffffff' : '#334155' }}>🌱 {t('mode.simplePill', 'Simple')}</button><button type="button" onClick={() => setMode('pro')} style={{ padding: '4px 10px', borderRadius: 999, border: 'none', fontSize: 11.5, fontWeight: 700, cursor: 'pointer', background: mode === 'pro' ? '#0f172a' : 'transparent', color: mode === 'pro' ? '#ffffff' : '#334155' }}>🛰️ {t('mode.proPill', 'Pro')}</button></div>)}<Lang/><button aria-label="Notifications" className="notification" onClick={() => setModal('alerts')}><Bell size={19}/><i/></button><button type="button" className={`top-drive-btn notranslate ${driveConnected ? 'connected' : ''}`} title={driveConnected ? 'Google Drive connected · Files organize into SEVA GIS' : 'Sign in with Google to auto-organize outputs in Google Drive'} onClick={() => { if (driveConnected) setModal('settings'); else void handleConnectGoogle() }} style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', background: driveConnected ? 'rgba(34, 197, 94, 0.12)' : '#ffffff', border: driveConnected ? '1px solid rgba(34, 197, 94, 0.4)' : '1px solid #cbd5e1', color: driveConnected ? '#15803d' : '#334155', padding: '4px 10px', height: '30px', borderRadius: '6px', fontSize: '11.5px', fontWeight: 600, cursor: 'pointer', transition: 'all 0.15s ease' }}><svg width="12" height="12" viewBox="0 0 24 24"><path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"/><path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"/><path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z"/><path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z"/></svg><span>{driveConnected ? t('top.driveConnected') : t('top.googleSignIn')}</span></button><span className="top-avatar" title={who?.name || 'Guest'}>{(who?.name || 'G')[0].toUpperCase()}</span></div></header>
+    <div className="main-shell"><header className="topbar"><div className="breadcrumb"><button className="mobile-menu" aria-label={t('shell.openNav')} onClick={() => setMenu(!menu)}><i className="fa-solid fa-bars-staggered"/></button><span className="top-brand notranslate" onClick={handleStealthLogoTap} style={{ cursor: 'pointer' }} translate="no"><img src={brandLogo} alt="" onError={(e) => { e.currentTarget.src = '/logo.png' }}/><Wordmark variant="pro"/><i className="fa-solid fa-satellite top-sat" aria-hidden="true"/></span><span className="crumb-text">{t('shell.workspace')}</span><ChevronRight size={14} className="crumb-text"/><strong>{nav === 'Overview' ? t('nav.overview') : nav === 'My farms' ? t('nav.farms') : nav === 'Crop journal' ? t('nav.journal') : nav}</strong></div><div className="topbar-right"><Lang/><button aria-label="Notifications" className="notification" onClick={() => setModal('alerts')}><Bell size={19}/><i/></button><button type="button" className={`top-drive-btn notranslate ${driveConnected ? 'connected' : ''}`} title={driveConnected ? 'Google Drive connected · Files organize into SEVA GIS' : 'Sign in with Google to auto-organize outputs in Google Drive'} onClick={() => { if (driveConnected) setModal('settings'); else void handleConnectGoogle() }} style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', background: driveConnected ? 'rgba(34, 197, 94, 0.12)' : '#ffffff', border: driveConnected ? '1px solid rgba(34, 197, 94, 0.4)' : '1px solid #cbd5e1', color: driveConnected ? '#15803d' : '#334155', padding: '4px 10px', height: '30px', borderRadius: '6px', fontSize: '11.5px', fontWeight: 600, cursor: 'pointer', transition: 'all 0.15s ease' }}><svg width="12" height="12" viewBox="0 0 24 24"><path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"/><path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"/><path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z"/><path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z"/></svg><span>{driveConnected ? t('top.driveConnected') : t('top.googleSignIn')}</span></button><span className="top-avatar" title={who?.name || 'Guest'}>{(who?.name || 'G')[0].toUpperCase()}</span></div></header>
       <main>
-        <div className="page-heading"><div><div className="eyebrow">{todayLabel(lang)}</div><h1>{hi.text}{hi.dot && <span>.</span>}</h1><p>{hi.line}</p></div><button className="primary" data-tour-id="pro-add-area" onClick={() => setModal('add')}><Plus size={18}/>{t('action.add')}</button></div>
+        <div className="page-heading">
+          <div style={{ flex: 1, minWidth: 260 }}>
+            <div className="eyebrow">{todayLabel(lang)}</div>
+            <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
+              <h1 style={{ margin: 0 }}>{hi.text}{hi.dot && <span>.</span>}</h1>
+              <div
+                data-tour-id="pro-live-accuracy"
+                style={{
+                  position: 'relative',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 8,
+                  padding: '5px 12px',
+                  borderRadius: 999,
+                  background: observationQuality.hasLivePass
+                    ? (observationQuality.tone === 'good' ? '#ecfdf5' : observationQuality.tone === 'warn' ? '#fffbeb' : '#fef2f2')
+                    : '#f1f5f9',
+                  border: observationQuality.hasLivePass
+                    ? (observationQuality.tone === 'good' ? '1px solid #86efac' : observationQuality.tone === 'warn' ? '1px solid #fcd34d' : '1px solid #fca5a5')
+                    : '1px solid #cbd5e1',
+                  color: '#0f172a',
+                  fontSize: 12.5,
+                  fontWeight: 700,
+                }}
+              >
+                <Radar size={15} color={observationQuality.hasLivePass ? (observationQuality.tone === 'good' ? '#059669' : observationQuality.tone === 'warn' ? '#d97706' : '#dc2626') : '#475569'} />
+                <span>
+                  {observationQuality.hasLivePass
+                    ? `${t('quality.label', 'Live Observation Quality')}: ~${observationQuality.accuracyPct}% (${t('quality.estimateTag', 'estimate')})`
+                    : t('quality.awaitingPass', 'Awaiting AOI / Live Pass')}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setShowAccuracyDetails(v => !v)}
+                  aria-label={t('quality.expertDetails', 'Expert details')}
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 4,
+                    padding: '2px 8px',
+                    borderRadius: 999,
+                    border: '1px solid #cbd5e1',
+                    background: '#ffffff',
+                    color: '#334155',
+                    fontSize: 11,
+                    fontWeight: 600,
+                    cursor: 'pointer',
+                  }}
+                >
+                  <Info size={12} />
+                  <span>{t('quality.expertDetails', 'Expert details')}</span>
+                </button>
+                {selectedFarmOrNull && (
+                  <button
+                    type="button"
+                    disabled={loading}
+                    onClick={() => refresh(selectedFarmOrNull, { ...opts, mode: 'latest' })}
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: 4,
+                      padding: '2px 8px',
+                      borderRadius: 999,
+                      border: 'none',
+                      background: '#059669',
+                      color: '#ffffff',
+                      fontSize: 11,
+                      fontWeight: 700,
+                      cursor: loading ? 'wait' : 'pointer',
+                    }}
+                  >
+                    <RefreshCw size={11} className={loading ? 'spin' : ''} />
+                    <span>{t('quality.livePassBtn', 'Live Pass')}</span>
+                  </button>
+                )}
+              </div>
+            </div>
+            {showAccuracyDetails && (
+              <div
+                style={{
+                  marginTop: 10,
+                  padding: '12px 14px',
+                  borderRadius: 12,
+                  background: '#ffffff',
+                  border: '1px solid #cbd5e1',
+                  boxShadow: '0 8px 24px rgba(15,23,42,0.08)',
+                  fontSize: 12,
+                  color: '#334155',
+                  lineHeight: 1.5,
+                  maxWidth: 740,
+                }}
+              >
+                {observationQuality.hasLivePass ? (
+                  <>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+                      <strong style={{ color: '#0f172a' }}>{observationQuality.methodName}</strong>
+                      <button type="button" onClick={() => setShowAccuracyDetails(false)} style={{ border: 'none', background: 'transparent', cursor: 'pointer', color: '#64748b' }}>
+                        <X size={14} />
+                      </button>
+                    </div>
+                    <div>{observationQuality.formula}</div>
+                    <div style={{ marginTop: 6, display: 'flex', flexWrap: 'wrap', gap: 12 }}>
+                      <span><b>{t('quality.sceneId', 'Scene')}:</b> {observationQuality.sceneId}</span>
+                      <span><b>{t('quality.passDate', 'Acquired')}:</b> {observationQuality.passDateIso ? new Date(observationQuality.passDateIso).toLocaleDateString() : '—'} ({observationQuality.passAgeDays ?? 0}d ago)</span>
+                      <span><b>{t('quality.clearPixels', 'Clear sky')}:</b> {observationQuality.clearSkyPct}% ({observationQuality.validPixels ?? 0} px)</span>
+                      <span><b>{t('quality.cloudCover', 'Scene cloud')}:</b> {observationQuality.cloudPct}%</span>
+                      <span><b>{t('quality.nextPass', 'Next 5-day pass')}:</b> {observationQuality.nextExpectedPassIso || '—'}</span>
+                    </div>
+                    <div style={{ marginTop: 6, paddingTop: 6, borderTop: '1px solid #e2e8f0', color: '#475569' }}>
+                      <b>Sentinel-1 SAR (All-Weather):</b>{' '}
+                      {sarPasses.length > 0
+                        ? `${sarPasses.length} recent C-band IW passes (${sarPasses[0].datetime.slice(0, 10)}, ${sarPasses[0].orbit})`
+                        : (sarUnavailable || t('quality.sarChecking', 'Querying Planetary Computer Sentinel-1 GRD catalog…'))}
+                    </div>
+                  </>
+                ) : (
+                  <div>{t('quality.noAoiNote', 'Draw or select an Area of Interest polygon to stream live Sentinel-2 L2A & Sentinel-1 SAR telemetry and calculate observation quality.')}</div>
+                )}
+              </div>
+            )}
+            <p>{hi.line}</p>
+          </div>
+          <button className="primary" data-tour-id="pro-add-area" onClick={() => { setGpsAddCenter(null); setModal('add') }}><Plus size={18}/>{t('action.add')}</button>
+        </div>
       <Guide/>
       {!farm ? <div className="empty-farms"><i className="fa-solid fa-seedling"/><h2>{t('empty.title')}</h2><p>{t('empty.body')}</p><button className="primary" onClick={() => setModal('add')}><Plus size={18}/>{t('action.add')}</button></div> : <>
       {farms.length === 0 && (
@@ -1015,8 +1165,69 @@ export default function App() {
           </div>
         </section>
       )}
-      <div className="summary-grid"><div className="summary-card"><span className="metric-icon"><MapPinned size={21}/></span><div><span>{t('dash.totalFarms')}</span><strong>{farms.length}<small>Across {new Set(farms.map(item => item.location)).size} {t('dash.acrossLocations')}</small></strong></div></div><div className="summary-card"><span className="metric-icon"><Sprout size={21}/></span><div><span>{t('dash.mappedArea')}</span><strong>{farms.reduce((sum,item) => sum + mappedBoundaryAreaHa(item), 0).toFixed(1)} <em>ha</em><small>{(farms.reduce((sum,item) => sum + mappedBoundaryAreaHa(item), 0) * 2.47105381).toFixed(1)} {t('dash.acresOnly')}</small></strong></div></div><div className="summary-card"><span className="metric-icon healthy"><Leaf size={21}/></span><div><span>{t('dash.strongCover')}</span><strong>{farms.filter(item => item.status === 'Healthy').length}<small><i className="dot green"/>{t('dash.strongSignal')}</small></strong></div></div><div className="summary-card"><span className="metric-icon attention"><Droplets size={21}/></span><div><span>{t('dash.toReview')}</span><strong>{farms.filter(farmNeedsAttention).length}<small><i className="dot amber"/>{t('dash.reviewFlagged')}</small></strong></div><ArrowUpRight size={17}/></div></div>
-      <div className={`farm-workspace ${mapFocus ? 'map-focus' : ''}`} id="my-farms"><section className="farm-list"><div className="section-top"><h2>{t('farms.title')} <span>{farms.length}</span></h2><button aria-label={t('farm.add')} onClick={() => setModal('add')}><Plus size={18}/></button></div><label className="search"><Search size={16}/><input placeholder={t('farms.search')} value={query} onChange={event => setQuery(event.target.value)}/><span>⌘ K</span></label><div className="farm-items">{farms.filter(item => `${item.name} ${item.location}`.toLowerCase().includes(query.toLowerCase())).map((item,index) => <button key={item.id} className={`farm-item ${item.id === selected ? 'selected' : ''}`} onClick={() => startTransition(() => setSelected(item.id))}><div className="farm-thumb aoi" title={t('farm.thumbTitle')}><AoiShape farm={item}/></div><div><h3>{item.name}</h3><p>{item.location}</p><span className="farm-meta">{item.polygon && item.polygon.length >= 3 ? `${mappedBoundaryAreaHa(item).toFixed(2)} ha · ${(mappedBoundaryAreaHa(item) * 2.47105381).toFixed(2)} ac` : t('farm.pinOnly')}<b>·</b>{item.crop}</span><div className="farm-badges-row"><span className={`status ${item.status === 'Healthy' ? 'good' : item.analysis ? 'warning' : 'neutral'}`}><i/>{item.status}</span><span role="button" tabIndex={0} className="farm-maps-btn" title={`View this field location in Google Maps: ${item.name} (${item.lat.toFixed(4)}°, ${item.lon.toFixed(4)}°)`} onClick={event => { event.stopPropagation(); window.open(`https://www.google.com/maps/search/?api=1&query=${item.lat},${item.lon}`, '_blank', 'noopener,noreferrer') }} onKeyDown={event => { if (event.key === 'Enter') { event.stopPropagation(); window.open(`https://www.google.com/maps/search/?api=1&query=${item.lat},${item.lon}`, '_blank', 'noopener,noreferrer') } }}><Navigation size={11} className="maps-symbol-icon"/><span>{t('farm.viewLocation')}</span></span></div></div><span role="button" tabIndex={0} aria-label={`Remove ${item.name}`} className="farm-remove" onClick={event => { event.stopPropagation(); removeFarm(item) }} onKeyDown={event => { if (event.key === 'Enter') { event.stopPropagation(); removeFarm(item) } }}><Trash2 size={15}/></span></button>)}{farms.length === 0 && (
+      <div className="summary-grid" role="group" aria-label={t('dash.filterAria', 'Filter parcel workspace')}>
+        <button
+          type="button"
+          className="summary-card"
+          onClick={() => setParcelFilter('all')}
+          aria-pressed={parcelFilter === 'all'}
+          style={{
+            textAlign: 'left',
+            cursor: 'pointer',
+            outline: parcelFilter === 'all' ? '2px solid #059669' : 'none',
+            outlineOffset: '-2px',
+          }}
+        >
+          <span className="metric-icon"><MapPinned size={21}/></span>
+          <div><span>{t('dash.totalFarms')}</span><strong>{farms.length}<small>{new Set(farms.map(item => item.location)).size} {t('dash.acrossLocations')}</small></strong></div>
+        </button>
+        <button
+          type="button"
+          className="summary-card"
+          onClick={() => setParcelFilter('all')}
+          style={{ textAlign: 'left', cursor: 'pointer' }}
+        >
+          <span className="metric-icon"><Sprout size={21}/></span>
+          <div><span>{t('dash.mappedArea')}</span><strong>{farms.reduce((sum,item) => sum + mappedBoundaryAreaHa(item), 0).toFixed(1)} <em>ha</em><small>{(farms.reduce((sum,item) => sum + mappedBoundaryAreaHa(item), 0) * 2.47105381).toFixed(1)} {t('dash.acresOnly')}</small></strong></div>
+        </button>
+        <button
+          type="button"
+          className="summary-card"
+          onClick={() => setParcelFilter(f => (f === 'healthy' ? 'all' : 'healthy'))}
+          aria-pressed={parcelFilter === 'healthy'}
+          style={{
+            textAlign: 'left',
+            cursor: 'pointer',
+            outline: parcelFilter === 'healthy' ? '2px solid #16a34a' : 'none',
+            outlineOffset: '-2px',
+          }}
+        >
+          <span className="metric-icon healthy"><Leaf size={21}/></span>
+          <div><span>{t('dash.strongCover')}</span><strong>{farms.filter(item => item.status === 'Healthy').length}<small><i className="dot green"/>{t('dash.strongSignal')}</small></strong></div>
+        </button>
+        <button
+          type="button"
+          className="summary-card"
+          onClick={() => setParcelFilter(f => (f === 'review' ? 'all' : 'review'))}
+          aria-pressed={parcelFilter === 'review'}
+          style={{
+            textAlign: 'left',
+            cursor: 'pointer',
+            outline: parcelFilter === 'review' ? '2px solid #d97706' : 'none',
+            outlineOffset: '-2px',
+          }}
+        >
+          <span className="metric-icon attention"><Droplets size={21}/></span>
+          <div><span>{t('dash.toReview')}</span><strong>{farms.filter(farmNeedsAttention).length}<small><i className="dot amber"/>{t('dash.reviewFlagged')}</small></strong></div>
+          <ArrowUpRight size={17}/>
+        </button>
+      </div>
+      <div className={`farm-workspace ${mapFocus ? 'map-focus' : ''}`} id="my-farms"><section className="farm-list"><div className="section-top"><h2>{t('farms.title')} <span>{farms.length}</span></h2><button aria-label={t('farm.add')} onClick={() => setModal('add')}><Plus size={18}/></button></div><label className="search"><Search size={16}/><input placeholder={t('farms.search')} value={query} onChange={event => setQuery(event.target.value)}/><span>⌘ K</span></label><div className="farm-items">{farms.filter(item => {
+        if (!(`${item.name} ${item.location}`.toLowerCase().includes(query.toLowerCase()))) return false
+        if (parcelFilter === 'healthy') return item.status === 'Healthy'
+        if (parcelFilter === 'review') return farmNeedsAttention(item)
+        return true
+      }).map((item) => <button key={item.id} className={`farm-item ${item.id === selected ? 'selected' : ''}`} onClick={() => startTransition(() => setSelected(item.id))}><div className="farm-thumb aoi" title={t('farm.thumbTitle')}><AoiShape farm={item}/></div><div><h3>{item.name}</h3><p>{item.location}</p><span className="farm-meta">{item.polygon && item.polygon.length >= 3 ? `${mappedBoundaryAreaHa(item).toFixed(2)} ha · ${(mappedBoundaryAreaHa(item) * 2.47105381).toFixed(2)} ac` : t('farm.pinOnly')}<b>·</b>{item.crop}</span><div className="farm-badges-row"><span className={`status ${item.status === 'Healthy' ? 'good' : item.analysis ? 'warning' : 'neutral'}`}><i/>{item.status}</span><span role="button" tabIndex={0} className="farm-maps-btn" title={`View this field location in Google Maps: ${item.name} (${item.lat.toFixed(4)}°, ${item.lon.toFixed(4)}°)`} onClick={event => { event.stopPropagation(); window.open(`https://www.google.com/maps/search/?api=1&query=${item.lat},${item.lon}`, '_blank', 'noopener,noreferrer') }} onKeyDown={event => { if (event.key === 'Enter') { event.stopPropagation(); window.open(`https://www.google.com/maps/search/?api=1&query=${item.lat},${item.lon}`, '_blank', 'noopener,noreferrer') } }}><Navigation size={11} className="maps-symbol-icon"/><span>{t('farm.viewLocation')}</span></span></div></div><span role="button" tabIndex={0} aria-label={`Remove ${item.name}`} className="farm-remove" onClick={event => { event.stopPropagation(); removeFarm(item) }} onKeyDown={event => { if (event.key === 'Enter') { event.stopPropagation(); removeFarm(item) } }}><Trash2 size={15}/></span></button>)}{farms.length === 0 && (
         <div className="empty-farms-state" style={{ padding: '24px 14px', textAlign: 'center', background: 'rgba(255,255,255,0.02)', borderRadius: 10, border: '1px dashed rgba(255,255,255,0.12)', margin: '8px 0' }}>
           <MapPinned size={26} style={{ color: '#10b981', margin: '0 auto 8px', display: 'block' }} />
           <strong style={{ display: 'block', color: '#f8fafc', fontSize: '13px', marginBottom: 4 }}>{t('empty.noFieldsSaved')}</strong>
@@ -1029,9 +1240,6 @@ export default function App() {
         </div>
       )}</div><button className="add-another" onClick={() => setModal('add')}><Plus size={17}/>{t('action.addAnother')}</button><div ref={setLayersPanelTarget} className="ix-panel-dock" aria-label="Layers and symbology controls"/><div className="list-note"><ShieldCheck size={16}/><span>{t('shell.privacy')}</span></div></section>
        <section className="map-card" data-tour-id="pro-map"><div className="map-header"><div><h2>{farm?.polygon && farm.polygon.length >= 3 ? farm.name : t('map.canvasTitle')}<ChevronDown size={16}/></h2><span><MapPinned size={13}/>{farm?.polygon && farm.polygon.length >= 3 ? farm.location : t('map.clickHint')}<b>·</b>{farm?.polygon && farm.polygon.length >= 3 ? `${mappedBoundaryAreaHa(farm).toFixed(2)} ha · ${(mappedBoundaryAreaHa(farm) * 2.47105381).toFixed(2)} acres` : t('map.reflectanceStream')}</span></div>{farm?.polygon && farm.polygon.length >= 3 && <button className="outline compact farm-header-maps-btn" title={`View this field location in Google Maps: ${farm?.name || 'Field'} (${(farm?.lat ?? 24.6404).toFixed(4)}°, ${(farm?.lon ?? 78.0524).toFixed(4)}°)`} onClick={() => window.open(`https://www.google.com/maps/search/?api=1&query=${farm?.lat ?? 24.6404},${farm?.lon ?? 78.0524}`, '_blank', 'noopener,noreferrer')}><Navigation size={13} color="#2563eb"/><span>{t('farm.viewLocation')}</span></button>}<button className="outline compact" title={mapFocus ? 'Exit focused map view (Esc)' : 'Expand the map and controls'} aria-label={mapFocus ? 'Exit map focus' : 'Focus map'} onClick={() => setMapFocus(value => !value)}>{mapFocus ? <Minimize2 size={13}/> : <Maximize2 size={13}/>}<span>{mapFocus ? t('map.exitFocus') : t('map.focus')}</span></button>{farms.length > 0 && <button className="outline compact" onClick={() => removeFarm(farm)}><Trash2 size={14}/>{t('farm.remove')}</button>}<button className="outline compact" disabled={loading} onClick={() => refresh()}><RefreshCw size={14} className={loading ? 'spin' : ''}/>{loading ? t('action.updating') : t('action.refresh')}</button></div><div className="map-wrap"><SectionBoundary name="Farm map"><Suspense fallback={<div className="reveal-loading map-loading" role="status">{t('load.map')}</div>}><IndicatorMap farm={farm || DEFAULT_FARM} loading={loading} panelTarget={layersPanelTarget} sceneOpts={opts}/></Suspense></SectionBoundary></div><SceneBar opts={opts} onApply={o => { setOpts(o); refresh(farm, o) }} busy={loading} scene={farm?.analysis?.scene}/><div className="map-footer"><span><ShieldCheck size={14}/>{farm?.analysis ? t('map.ready') : t('map.pending')}<b>·</b>{farm?.polygon && farm.polygon.length >= 3 ? 'Preview from Microsoft Planetary Computer · Copernicus DEM GLO-30 terrain · clipped to your outline' : 'Sentinel-2 preview around canvas view · parcel area not measured'}</span><button onClick={() => setModal('sources')}>{t('shell.aboutData')}<ArrowUpRight size={13}/></button></div></section></div>
-      <div data-tour-id="pro-handy-gps" style={{ marginTop: 14 }}>
-        <InlineHandyGpsBar farm={farm || DEFAULT_FARM} onSaveWalkedBoundary={handleSaveWalkedBoundary} />
-      </div>
 
       {sectionOrder.map((secId, idx) => {
         let content = null
@@ -1057,7 +1265,7 @@ export default function App() {
             content = (
               <>
                 <div className="intelligence-heading">
-                  <h2>{t('fieldIntel.title')}<span>{farm?.analysis ? 'Live Sentinel-2 metrics' : 'Awaiting satellite analysis'}</span></h2>
+                  <h2>{t('fieldIntel.title')}<span>{farm?.analysis ? t('fieldIntel.liveMetrics', 'Live Sentinel-2 metrics') : t('fieldIntel.awaiting', 'Awaiting satellite analysis')}</span></h2>
                   <button id="create-report-button" data-tour-id="pro-report-btn" onClick={() => setModal('reports')}><ArrowDownToLine size={15}/>{t('action.createReport')}</button>
                 </div>
                 <div className="intelligence-grid" data-tour-id="pro-intelligence">
@@ -1070,90 +1278,84 @@ export default function App() {
 
                     const cardsData = [
                       {
-                        title: 'Vegetation health',
+                        id: 'veg' as const,
+                        title: t('intel.vegTitle', 'Vegetation health'),
                         icon: Leaf,
                         value: ndviVal !== undefined ? ndviVal.toFixed(2) : '—',
                         unit: 'NDVI',
-                        label: hasPolygon && farm.analysis && ndviVal !== undefined ? classify(ndviVal).label : (hasPolygon ? 'Satellite analysis in progress' : 'Awaiting field delineation'),
+                        label: hasPolygon && farm.analysis && ndviVal !== undefined ? classify(ndviVal).label : (hasPolygon ? t('intel.inProgress', 'Satellite analysis in progress') : t('intel.awaitingPoly', 'Awaiting field delineation')),
                         color: hasPolygon && ndviVal !== undefined ? (ndviVal >= 0.5 ? 'green' : ndviVal >= 0.3 ? 'amber' : 'red') : 'neutral',
                         bars: Boolean(hasPolygon && farm.analysis?.ndvi),
                         stat: farm.analysis?.ndvi,
                         lo: -0.2,
                         hi: 1,
-                        benchmarks: 'Guide: Vigorous ≥ 0.50 · Moderate 0.30–0.50 · Stressed < 0.30',
+                        benchmarks: t('intel.vegBench', 'Guide: Vigorous ≥ 0.50 · Moderate 0.30–0.50 · Stressed < 0.30'),
                         reasoning: hasPolygon && farm.analysis
-                          ? `${(farm.analysis.stressPct ?? 0).toFixed(0)}% of pixels show NDVI < 0.30 (sparse canopy). If persistent over consecutive clear passes, inspect for root-zone moisture deficit or nutrient deficiency.`
-                          : 'Delineate a field polygon to compute Sentinel-2 10 m multi-spectral reflectance (B4 Red & B8 NIR).'
+                          ? `${(farm.analysis.stressPct ?? 0).toFixed(0)}% of pixels show NDVI < 0.30.`
+                          : t('intel.vegEmptyReason', 'Delineate a field polygon to compute Sentinel-2 10 m reflectance.')
                       },
                       {
-                        title: 'Surface soil moisture model',
+                        id: 'moisture' as const,
+                        title: t('intel.moistTitle', 'Surface soil moisture model'),
                         icon: Droplets,
                         value: moistVal !== undefined ? moistVal : '—',
                         unit: '%',
-                        label: moistVal !== undefined ? (moistVal >= 25 && moistVal <= 38 ? 'Optimal Available Moisture (AWC)' : moistVal < 25 ? 'Moisture Deficit (Dry)' : 'Excess Moisture (Saturated)') : 'Awaiting field location',
+                        label: moistVal !== undefined ? (moistVal >= 25 && moistVal <= 38 ? t('intel.moistOpt', 'Optimal Available Moisture') : moistVal < 25 ? t('intel.moistLow', 'Moisture Deficit (Dry)') : t('intel.moistHigh', 'Excess Moisture')) : t('intel.awaitingLoc', 'Awaiting field location'),
                         color: moistVal !== undefined ? (moistVal >= 25 && moistVal <= 38 ? 'blue' : moistVal < 25 ? 'amber' : 'red') : 'neutral',
                         bars: Boolean(hasPolygon && farm.analysis?.ndmi),
                         stat: farm.analysis?.ndmi,
                         lo: -0.3,
                         hi: 0.5,
-                        benchmarks: 'Limits: Wilting Point ≈ 14% · Optimal 25%–38% · Field Capacity ≈ 38% · Saturation > 44%',
+                        benchmarks: t('intel.moistBench', 'Limits: Wilting ≈ 14% · Optimal 25%–38% · Saturation > 44%'),
                         reasoning: moistVal !== undefined
-                          ? `Why ${moistVal}%? Moisture is within normal capillary retention. If < 15%: root suction fails causing permanent wilting. If > 42%: anaerobic waterlogging occurs.`
-                          : 'NDMI (B8-B11) and SoilGrids volumetric moisture require a defined field location.'
+                          ? `${moistVal}% estimated root-zone capillary water.`
+                          : t('intel.moistEmptyReason', 'NDMI (B8-B11) and SoilGrids require a defined field location.')
                       },
                       {
-                        title: 'Rainfall outlook (Next 7 days)',
+                        id: 'rain' as const,
+                        title: t('intel.rainTitle', 'Rainfall outlook (Next 7 days)'),
                         icon: CloudSun,
                         value: rainVal !== undefined ? rainVal.toFixed(1) : '—',
                         unit: 'mm',
-                        label: rainVal !== undefined ? (rainVal < 5 ? 'Rainfall Deficit · Insufficient for Active Crop Demand' : 'Sufficient Precipitation') : 'Open-Meteo forecast pending location',
+                        label: rainVal !== undefined ? (rainVal < 5 ? t('intel.rainDeficit', 'Low rainfall outlook') : t('intel.rainOk', 'Sufficient Precipitation')) : t('intel.rainPending', 'Open-Meteo forecast pending'),
                         color: rainVal !== undefined ? (rainVal < 5 ? 'amber' : 'blue') : 'neutral',
                         bars: false,
-                        benchmarks: rainVal !== undefined ? `Weekly Crop Demand: ≈ 20–35 mm | Forecast: ${rainVal.toFixed(1)} mm` : 'Forecast streams directly from Open-Meteo API',
+                        benchmarks: rainVal !== undefined ? `${rainVal.toFixed(1)} mm (7-day forecast)` : 'Open-Meteo API',
                         reasoning: rainVal !== undefined
-                          ? (rainVal < 5
-                            ? `Rainfall is insufficient to satisfy crop evapotranspiration. Action: Schedule supplemental irrigation within 48–72 hours.`
-                            : `Precipitation meets baseline water requirement. Hold supplemental irrigation.`)
-                          : 'Location coordinates needed to query Open-Meteo 7-day precipitation forecasts.'
+                          ? `${rainVal.toFixed(1)} mm total precipitation forecast over 7 days.`
+                          : t('intel.rainEmptyReason', 'Coordinates needed to query Open-Meteo precipitation.')
                       },
                       {
-                        title: 'Terrain & elevation',
+                        id: 'terrain' as const,
+                        title: t('intel.terrainTitle', 'Terrain & elevation'),
                         icon: Mountain,
                         value: farm?.elevation !== undefined ? farm.elevation.toFixed(1) : '—',
                         unit: 'm',
                         label: slopeVal !== undefined ? `${slopeVal.toFixed(1)}% Surface Slope (GLO-30)` : 'Copernicus GLO-30 DEM',
                         color: 'brown',
                         bars: false,
-                        benchmarks: 'Grade Classification: Gentle (0%–3%) · Moderate (3%–8%) · Steep (> 8%)',
+                        benchmarks: t('intel.terrainBench', 'Grade: Gentle (0%–3%) · Moderate (3%–8%) · Steep (> 8%)'),
                         reasoning: slopeVal !== undefined
-                          ? (slopeVal <= 3
-                            ? 'Gentle gradient facilitates uniform furrow advance with minimal runoff velocity and negligible topsoil sheet erosion.'
-                            : 'Elevated gradient accelerates runoff velocity; consider contour plowing or check bunds.')
-                          : 'Elevation and slope calculate from Copernicus GLO-30 DEM upon parcel selection.'
+                          ? `${slopeVal.toFixed(1)}% gradient from Copernicus GLO-30 DEM.`
+                          : t('intel.terrainEmptyReason', 'Elevation and slope compute from Copernicus GLO-30 DEM.')
                       }
                     ]
 
-                    return cardsData.map(({ title, icon: Icon, value, unit, label, color, bars, stat, lo, hi, benchmarks, reasoning }) => (
+                    return cardsData.map(({ id, title, icon: Icon, value, unit, label, color, bars, stat, lo, hi, benchmarks, reasoning }) => (
                       <div
                         className={`intelligence-card ${color}`}
-                        key={title}
+                        key={id}
                         onClick={() => setActiveInsightCard({
                           title,
-                          acronym: title.startsWith('Vegetation') ? 'NDVI' : title.startsWith('Surface') ? 'NDMI' : title.startsWith('Rainfall') ? 'RAIN' : 'DEM',
+                          acronym: id === 'veg' ? 'NDVI' : id === 'moisture' ? 'NDMI' : id === 'rain' ? 'RAIN' : 'DEM',
                           value: String(value ?? '—'),
                           status: color === 'green' ? 'good' : color === 'red' ? 'bad' : color === 'amber' ? 'warn' : 'neutral',
-                          category: title.startsWith('Vegetation') ? 'Spectral Index' : title.startsWith('Surface') ? 'Soil Water' : title.startsWith('Rainfall') ? 'Weather & Atmosphere' : 'Terrain',
-                          formula: title.startsWith('Vegetation') ? 'NDVI = (NIR - Red) / (NIR + Red)' : title.startsWith('Surface') ? 'NDMI = (NIR - SWIR) / (NIR + SWIR)' : undefined,
+                          category: id === 'veg' ? 'Spectral Index' : id === 'moisture' ? 'Soil Water' : id === 'rain' ? 'Weather & Atmosphere' : 'Terrain',
+                          formula: id === 'veg' ? 'NDVI = (NIR - Red) / (NIR + Red)' : id === 'moisture' ? 'NDMI = (NIR - SWIR) / (NIR + SWIR)' : undefined,
                           thresholds: benchmarks,
                           meaning: reasoning,
-                          highImpact: title.startsWith('Vegetation') ? 'Dense canopy → high photosynthetic capacity → potential yield increase' :
-                                     title.startsWith('Surface') ? 'High moisture → waterlogging risk, root hypoxia, disease pressure' :
-                                     title.startsWith('Rainfall') ? 'Heavy rain → flooding, nutrient leaching, delayed field operations' :
-                                     'Steep slope → rapid runoff, severe erosion, landslide risk',
-                          lowImpact: title.startsWith('Vegetation') ? 'Sparse canopy → chlorophyll deficit → water/nutrient stress → yield loss' :
-                                    title.startsWith('Surface') ? 'Low moisture → wilting point reached → permanent crop damage' :
-                                    title.startsWith('Rainfall') ? 'Drought stress → stomatal closure → photosynthesis halt → crop failure' :
-                                    'Flat terrain → waterlogging in depressions, poor drainage',
+                          highImpact: id === 'veg' ? 'Dense canopy' : id === 'moisture' ? 'High moisture / runoff risk' : id === 'rain' ? 'Heavy rain' : 'Steep slope',
+                          lowImpact: id === 'veg' ? 'Sparse canopy' : id === 'moisture' ? 'Low moisture / dry soil' : id === 'rain' ? 'Dry spell' : 'Level terrain',
                           actionRecommendation: reasoning
                         })}
                         style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between', cursor: 'pointer', transition: 'transform 0.15s ease, box-shadow 0.15s ease' }}
@@ -1163,29 +1365,29 @@ export default function App() {
                           <div className="intelligence-title">
                             <span>{title}</span>
                             <div style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
-                              <button className={`card-refresh-btn ${spinningCard === title ? 'spinning' : ''}`} title={`Refresh ${title}`} aria-label={`Refresh ${title}`} onClick={e => { e.stopPropagation(); refreshCard(title); }}><RefreshCw size={12}/></button>
+                              <button className={`card-refresh-btn ${spinningCard === id ? 'spinning' : ''}`} title={`Refresh ${title}`} aria-label={`Refresh ${title}`} onClick={e => { e.stopPropagation(); refreshCard(id, title); }}><RefreshCw size={12}/></button>
                               <Icon size={18}/>
                             </div>
                           </div>
                           <div className="intelligence-value" style={{ display: 'flex', alignItems: 'baseline', gap: '6px', marginTop: '8px', marginBottom: '4px' }}>
                             <span style={{ fontSize: '26px', fontWeight: 700, lineHeight: 1 }}>{value ?? '—'}</span>
                             <span style={{ fontSize: '11.5px', fontWeight: 600, color: '#64748b' }}>{unit}</span>
-                            {title === 'Vegetation health' && farm.analysis && <span className="trend" style={{ marginLeft: 'auto' }}>{(farm.analysis.stressPct ?? 0).toFixed(0)}% <small>stressed</small></span>}
+                            {id === 'veg' && farm.analysis && <span className="trend" style={{ marginLeft: 'auto' }}>{(farm.analysis.stressPct ?? 0).toFixed(0)}% <small>{t('intel.stressedWord', 'stressed')}</small></span>}
                           </div>
                           <div className="mini-chart" style={{ height: 'auto', minHeight: '26px', margin: '4px 0 8px', display: 'flex', alignItems: 'center' }}>
                             {bars ? (
                               <div style={{ display: 'flex', alignItems: 'flex-end', gap: '3px', width: '100%', height: '24px' }}>
                                 {(stat && lo !== undefined && hi !== undefined ? barsFromStat(stat, lo, hi) : Array<number>(24).fill(0)).map((height, index) => <span key={index} className={`bar-height-${height}`}/>)}
                               </div>
-                            ) : title.startsWith('Rainfall') ? (
+                            ) : id === 'rain' ? (
                               <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '3px 8px', background: '#eff6ff', borderRadius: 6, border: '1px solid #bfdbfe' }}>
                                 <CloudSun size={14} color="#2563eb" />
-                                <span style={{ fontSize: '11px', fontWeight: 600, color: '#1d4ed8' }}>{rainVal !== undefined ? `7-day forecast: ${rainVal.toFixed(1)} mm` : 'Location forecast pending'}</span>
+                                <span style={{ fontSize: '11px', fontWeight: 600, color: '#1d4ed8' }}>{rainVal !== undefined ? `${rainVal.toFixed(1)} mm` : t('intel.pendingShort', 'Pending')}</span>
                               </div>
                             ) : (
                               <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '3px 8px', background: '#fefce8', borderRadius: 6, border: '1px solid #fef08a' }}>
                                 <Mountain size={14} color="#b45309" />
-                                <span style={{ fontSize: '11px', fontWeight: 600, color: '#854d0e' }}>{slopeVal !== undefined ? `${slopeVal.toFixed(1)}% slope` : 'Elevation terrain ready'}</span>
+                                <span style={{ fontSize: '11px', fontWeight: 600, color: '#854d0e' }}>{slopeVal !== undefined ? `${slopeVal.toFixed(1)}% slope` : 'GLO-30 DEM'}</span>
                               </div>
                             )}
                           </div>
@@ -1206,83 +1408,80 @@ export default function App() {
               </>
             )
             break
-          case 'numbers-guide':
-            content = <NumbersGuide/>
-            break
-          case 'advice-grid':
-          case 'advice':
-            content = (
-              <div className="advice-grid">
-                {([['Irrigation advisory', Droplets, irrigationAdvice(farm)], ['Construction suitability', Mountain, constructionSuitability(farm)]] as [string, typeof Droplets, Advice][]).map(([title, Icon, advice]) => (
-                  <section className={`advice-card ${advice.level}`} key={title}>
-                    <div className="advice-head">
-                      <span className="action-icon"><Icon size={22}/></span>
-                      <div className="action-label">{title.toUpperCase()}</div>
-                      <span className={`status ${advice.level === 'good' ? 'good' : advice.level === 'neutral' ? 'neutral' : 'warning'}`}><i/>{advice.chip}</span>
-                    </div>
-                    <h3>{advice.title}</h3>
-                    <ul>{advice.bullets.map(text => <li key={text}>{text}</li>)}</ul>
-                    {advice.why && <p className="why"><b>Why?</b> {advice.why}</p>}
-                  </section>
-                ))}
-              </div>
-            )
-            break
-          case 'agro-water':
-          case 'panels':
-            content = (
-              <Reveal defer>
-                <SectionBoundary name="Field panels">
-                  <Suspense fallback={<div className="reveal-loading" role="status">{t('load.panels')}</div>}>
-                    <AgroPanel farm={farm}/>
-                  </Suspense>
-                  <div data-tour-id="pro-water-plan">
-                    <Suspense fallback={<div className="reveal-loading" role="status">{t('load.panels')}</div>}>
-                      <WaterPanel farm={farm}/>
-                    </Suspense>
-                  </div>
-                </SectionBoundary>
-              </Reveal>
-            )
-            break
-          case 'village-view':
-          case 'village':
-            content = (
-              <Reveal defer>
-                <SectionBoundary name="Map tools">
-                  <Suspense fallback={<div className="reveal-loading" role="status">{t('load.mapTools')}</div>}>
-                    <VillageView farms={farms} selectedId={farm.id} onSelect={setSelected} onAddBatch={addBatchFarms}/>
-                  </Suspense>
-                </SectionBoundary>
-              </Reveal>
-            )
-            break
-          case 'gis-export':
-          case 'gisExport':
-            content = (
-              <div data-tour-id="pro-export-dispatch">
-                <Reveal defer>
-                  <SectionBoundary name="GIS export tools">
-                    <Suspense fallback={<div className="reveal-loading" role="status">{t('load.exportTools')}</div>}>
-                      <ProGisExport farm={farm} farms={farms} onImportBackup={restored => { setFarms(restored); if (restored[0]) { setSelected(restored[0].id); refresh(restored[0]); } }} />
-                    </Suspense>
-                  </SectionBoundary>
-                </Reveal>
-              </div>
-            )
-            break
+          case 'research-lab':
           case 'intelligence-lab':
           case 'lab':
             content = (
-              <div data-tour-id="pro-analysis-lab">
-                <Reveal defer>
-                  <SectionBoundary name="Analysis lab">
-                    <Suspense fallback={<div className="reveal-loading" role="status">{t('load.analysisLab')}</div>}>
-                      <Intelligence farm={farm}/>
-                    </Suspense>
-                  </SectionBoundary>
-                </Reveal>
-              </div>
+              <section
+                data-tour-id="pro-research-lab"
+                style={{
+                  border: '1px solid #cbd5e1',
+                  borderRadius: 16,
+                  background: '#ffffff',
+                  padding: 16,
+                  boxShadow: '0 4px 18px rgba(15,23,42,0.05)',
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                    <span style={{ padding: 9, borderRadius: 10, background: '#ecfdf5', color: '#059669', display: 'inline-flex' }}>
+                      <FlaskConical size={20} />
+                    </span>
+                    <div>
+                      <h2 style={{ margin: 0, fontSize: 17, fontWeight: 800, color: '#0f172a' }}>
+                        {t('lab.drawerTitle', 'Research Lab · GeoAI, Spectral Indices & Time-Series')}
+                      </h2>
+                      <p style={{ margin: '2px 0 0', fontSize: 12.5, color: '#475569' }}>
+                        {t('lab.drawerSubtitle', 'Progressive disclosure for GEE Publication Studio, Sentinel-2 multi-temporal curves, and spectral band formulas')}
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    className="outline"
+                    onClick={() => setResearchLabOpen(v => !v)}
+                    aria-expanded={researchLabOpen}
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: 6,
+                      padding: '8px 14px',
+                      borderRadius: 10,
+                      border: '1px solid #059669',
+                      background: researchLabOpen ? '#059669' : '#ffffff',
+                      color: researchLabOpen ? '#ffffff' : '#059669',
+                      fontWeight: 700,
+                      fontSize: 12.5,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    <span>{researchLabOpen ? t('lab.collapseBtn', 'Hide Research Lab') : t('lab.expandBtn', 'Open Research Lab')}</span>
+                    <ChevronDown size={15} style={{ transform: researchLabOpen ? 'rotate(180deg)' : 'none', transition: 'transform 0.2s' }} />
+                  </button>
+                </div>
+
+                {researchLabOpen && (
+                  <div style={{ marginTop: 18, display: 'flex', flexDirection: 'column', gap: 18 }}>
+                    <div data-tour-id="pro-analysis-lab">
+                      <Reveal defer>
+                        <SectionBoundary name="Analysis lab">
+                          <Suspense fallback={<div className="reveal-loading" role="status">{t('load.analysisLab')}</div>}>
+                            <Intelligence farm={farm}/>
+                          </Suspense>
+                        </SectionBoundary>
+                      </Reveal>
+                    </div>
+                    <NumbersGuide/>
+                    <Reveal defer>
+                      <SectionBoundary name="Satellite history">
+                        <Suspense fallback={<div className="reveal-loading" role="status">{t('load.satHistory')}</div>}>
+                          <WeeklyRecords farms={farms} farm={farm} onSelect={setSelected}/>
+                        </Suspense>
+                      </SectionBoundary>
+                    </Reveal>
+                  </div>
+                )}
+              </section>
             )
             break
           case 'measurement-tools':
@@ -1292,18 +1491,6 @@ export default function App() {
                 <SectionBoundary name="Measurement tools">
                   <Suspense fallback={<div className="reveal-loading" role="status">{t('load.measureTools')}</div>}>
                     <GeoTools farm={farm} farms={farms}/>
-                  </Suspense>
-                </SectionBoundary>
-              </Reveal>
-            )
-            break
-          case 'weekly-records':
-          case 'history':
-            content = (
-              <Reveal defer>
-                <SectionBoundary name="Satellite history">
-                  <Suspense fallback={<div className="reveal-loading" role="status">{t('load.satHistory')}</div>}>
-                    <WeeklyRecords farms={farms} farm={farm} onSelect={setSelected}/>
                   </Suspense>
                 </SectionBoundary>
               </Reveal>
@@ -1330,13 +1517,7 @@ export default function App() {
     <MobileBottomNav
       currentNav={nav}
       onNavChange={(target) => go(target)}
-      onQuickAdd={() => {
-        if (typeof navigator !== 'undefined' && 'geolocation' in navigator) {
-          handleDetectCurrentLocation()
-        } else {
-          setModal('add')
-        }
-      }}
+      onQuickAdd={() => { setGpsAddCenter(null); setModal('add') }}
       isMapFocused={mapFocus}
       onToggleMapFocus={() => setMapFocus(v => !v)}
       unreadAlertsCount={farms.filter(farmNeedsAttention).length}

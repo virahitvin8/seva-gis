@@ -289,26 +289,6 @@ export default function IndicatorMap({
     soilText?: string
     timelapseText?: string
   } | null>(null)
-  const [mineralOverlay, setMineralOverlay] = useState<{
-    mineralKey: string
-    mineralName: string
-    color: string
-    points: Array<{
-      id: string
-      lat: number
-      lon: number
-      ratio: number
-      areaHa: number
-      sensor: string
-      date: string
-      mineral: string
-      soilType?: string
-      confidence?: string
-    }>
-  } | null>(null)
-  const mineralMarkersRef = useRef<L.LayerGroup | null>(null)
-  const [mrdsVisible, setMrdsVisible] = useState(false)
-  const mrdsMarkersRef = useRef<L.LayerGroup | null>(null)
 
   useEffect(() => {
     try {
@@ -345,17 +325,6 @@ export default function IndicatorMap({
       }
       setActive(prev => [...prev.filter(id => id !== layerId), layerId])
       setHidden(prev => prev.filter(id => id !== layerId))
-    }
-    const handleShowMineralPoints = (e: Event) => {
-      const custom = e as CustomEvent<{
-        mineralKey: string
-        mineralName: string
-        color: string
-        points: any[]
-      }>
-      if (custom.detail?.points) {
-        setMineralOverlay(custom.detail)
-      }
     }
     const handleSetAoiClip = (e: Event) => {
       const custom = e as CustomEvent<{ clipped?: boolean }>
@@ -417,7 +386,6 @@ export default function IndicatorMap({
     }
 
     window.addEventListener('seva-apply-indicator-layer', handleApplyLayer)
-    window.addEventListener('seva-show-mineral-points', handleShowMineralPoints)
     window.addEventListener('seva-set-aoi-clip', handleSetAoiClip)
     window.addEventListener('seva-waypoints-updated', handleWaypointsUpdated)
     window.addEventListener('seva-gps-overlay-sync', handleGpsSync)
@@ -425,7 +393,6 @@ export default function IndicatorMap({
     window.addEventListener('seva-field-planning-overlay', handlePlanningOverlay)
     return () => {
       window.removeEventListener('seva-apply-indicator-layer', handleApplyLayer)
-      window.removeEventListener('seva-show-mineral-points', handleShowMineralPoints)
       window.removeEventListener('seva-set-aoi-clip', handleSetAoiClip)
       window.removeEventListener('seva-waypoints-updated', handleWaypointsUpdated)
       window.removeEventListener('seva-gps-overlay-sync', handleGpsSync)
@@ -1298,10 +1265,10 @@ export default function IndicatorMap({
     borewellSpot?: { lat: number; lon: number; score: number }
   }>({ hotspots: [], drainagePts: [] })
 
-  // Handy GPS Waypoints, Tap-to-Draw Polygon, Measurement Line, Live Track, 1-to-1 Locate & Field Planning Overlays
+  // Handy GPS Waypoints, Tap-to-Draw Polygon, Measurement Line, Live Track, 1-to-1 Locate & Field Planning Overlays (Mobile Lite Mode Only)
   useEffect(() => {
     const instance = map.current
-    if (!instance || !farm) return
+    if (!instance || !farm || !liteMode) return
     const gpsLayer = L.layerGroup().addTo(instance)
 
     // 1. Named colored pushpin / flag waypoints
@@ -1497,95 +1464,7 @@ export default function IndicatorMap({
     return () => {
       gpsLayer.remove()
     }
-  }, [mapObj, farm.id, farm.lat, farm.lon, handyWaypoints, gpsOverlay, planningOverlay, computedTerrainInsights])
-
-  // Mineral anomaly points layer on map (Cluster centroids > 0.1 ha)
-  useEffect(() => {
-    const inst = map.current
-    if (!inst) return
-    if (mineralMarkersRef.current) {
-      mineralMarkersRef.current.remove()
-      mineralMarkersRef.current = null
-    }
-    if (!mineralOverlay || !mineralOverlay.points || mineralOverlay.points.length === 0) return
-
-    const group = L.layerGroup().addTo(inst)
-    mineralMarkersRef.current = group
-
-    mineralOverlay.points.forEach(p => {
-      const marker = L.circleMarker([p.lat, p.lon], {
-        radius: 5,
-        fillColor: mineralOverlay.color,
-        fillOpacity: 0.85,
-        color: '#ffffff',
-        weight: 1.5,
-      }).addTo(group)
-
-      const popupHtml = `
-        <div style="font-family: system-ui, sans-serif; font-size: 11px; padding: 4px; line-height: 1.5; min-width: 180px;">
-          <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:4px;border-bottom:1px solid #e2e8f0;padding-bottom:3px;">
-            <strong style="color:${mineralOverlay.color};font-size:12px;">${p.mineral}</strong>
-            <span style="background:#fef3c7;color:#92400e;font-size:9px;font-weight:700;padding:1px 5px;border-radius:4px;">Indicated</span>
-          </div>
-          <div><b>Centroid:</b> ${p.lat.toFixed(5)}°, ${p.lon.toFixed(5)}°</div>
-          <div><b>Ratio:</b> ${p.ratio.toFixed(2)} (Indicated)</div>
-          <div><b>Cluster Area:</b> ${p.areaHa.toFixed(2)} ha</div>
-          <div><b>Soil Type:</b> ${p.soilType ?? 'Topsoil'}</div>
-          <div><b>Sensor:</b> ${p.sensor}</div>
-          <div><b>Date:</b> ${p.date ?? 'date unavailable'}</div>
-        </div>
-      `
-      marker.bindPopup(popupHtml)
-    })
-
-    return () => {
-      group.remove()
-      mineralMarkersRef.current = null
-    }
-  }, [mineralOverlay, mapObj])
-
-  // Optional USGS MRDS historic occurrences reference layer
-  useEffect(() => {
-    const inst = map.current
-    if (!inst) return
-    if (mrdsMarkersRef.current) {
-      mrdsMarkersRef.current.remove()
-      mrdsMarkersRef.current = null
-    }
-    if (!mrdsVisible) return
-
-    const group = L.layerGroup().addTo(inst)
-    mrdsMarkersRef.current = group
-
-    // Reference historic points around AOI centroid
-    const refPoints = [
-      { lat: farm.lat + 0.002, lon: farm.lon + 0.002, site: 'Historic Quarry / Lithic Report (MRDS #10245)', mat: 'Ferruginous Quartzite' },
-      { lat: farm.lat - 0.003, lon: farm.lon + 0.001, site: 'Historic Feldspar Prospect (MRDS #10246)', mat: 'Altered Kaolinite' },
-    ]
-
-    refPoints.forEach(pt => {
-      const marker = L.circleMarker([pt.lat, pt.lon], {
-        radius: 4,
-        fillColor: '#94a3b8',
-        fillOpacity: 0.75,
-        color: '#475569',
-        weight: 1,
-      }).addTo(group)
-
-      marker.bindPopup(`
-        <div style="font-family: system-ui, sans-serif; font-size: 11px; padding: 4px;">
-          <strong style="color:#334155;">${pt.site}</strong>
-          <div><b>Reported Occurrence:</b> ${pt.mat}</div>
-          <small style="color:#64748b;display:block;margin-top:2px;">USGS MRDS Historic Archive (Updates halted 2011)</small>
-        </div>
-      `)
-    })
-
-    return () => {
-      group.remove()
-      mrdsMarkersRef.current = null
-    }
-  }, [mrdsVisible, mapObj, farm.lat, farm.lon])
+  }, [mapObj, liteMode, farm.id, farm.lat, farm.lon, handyWaypoints, gpsOverlay, planningOverlay, computedTerrainInsights])
 
   useEffect(() => {
     overlays.current.forEach(o => o.remove()); overlays.current.clear()
@@ -1716,9 +1595,9 @@ export default function IndicatorMap({
   useEffect(() => {
     const primaryId = [...active].reverse().find(id => !hidden.includes(id) && byId(id).source === 'S2')
     const layer = primaryId ? byId(primaryId) : null
-    if (!isEarthEngineConfigured) {
+    if (liteMode || !isEarthEngineConfigured) {
       setEarthEngineOverlay(null)
-      setEarthEngineStatus('Planetary Computer · Sentinel-2 (Auto Fallback)')
+      setEarthEngineStatus('Planetary Computer · Sentinel-2 (Polygon Clipped)')
       return
     }
     const ringCoords = farm.polygon && farm.polygon.length >= 3 ? farm.polygon : farmRing(farm)
@@ -1764,7 +1643,7 @@ export default function IndicatorMap({
       const overlay = L.imageOverlay(earthEngineOverlay.imageUrl, earthEngineOverlay.bounds, {
         attribution: 'Sentinel-2 L2A · Google Earth Engine (QGIS Ortho)',
         zIndex: 650,
-        opacity: opacity[earthEngineOverlay.layerId] ?? 0.95,
+        opacity: opacity[earthEngineOverlay.layerId] ?? (liteMode ? 0.38 : 0.95),
         interactive: false,
         className: 'seva-raster-pixels',
       }).addTo(instance)
@@ -1779,7 +1658,7 @@ export default function IndicatorMap({
         maxZoom: 22,
         maxNativeZoom: 19,
         zIndex: 700,
-        opacity: opacity[earthEngineOverlay.layerId] ?? 1,
+        opacity: opacity[earthEngineOverlay.layerId] ?? (liteMode ? 0.38 : 1),
         crossOrigin: true,
         className: 'seva-raster-pixels',
       })
@@ -1810,7 +1689,7 @@ export default function IndicatorMap({
   const topS2 = () => [...active].reverse().find(id => !hidden.includes(id) && byId(id).source === 'S2')
 
   useEffect(() => {
-    if (!isEarthEngineConfigured) return
+    if (liteMode || !isEarthEngineConfigured) return
     const topId = topS2()
     const ids = active.filter(id => id !== topId && !hidden.includes(id) && byId(id).source === 'S2')
     const controller = new AbortController()
@@ -1854,7 +1733,7 @@ export default function IndicatorMap({
           className: 'seva-raster-pixels',
         }).addTo(instance)
       }
-      hit.layer.setOpacity(opacity[id] ?? 1)
+      hit.layer.setOpacity(opacity[id] ?? (liteMode ? 0.38 : 1))
       hit.layer.setZIndex(600 + index)
     })
     eeExtra.current.forEach((hit, id) => {
@@ -1883,7 +1762,7 @@ export default function IndicatorMap({
       let overlay = overlays.current.get(id)
       if (!overlay) { overlay = L.imageOverlay(layer.url, bounds, { interactive: false, zIndex: 300 + index, className: 'seva-raster-pixels' }).addTo(instance); overlays.current.set(id, overlay) }
       else overlay.setBounds(bounds)
-      overlay.setOpacity(opacity[id] ?? (layer.ind.rgb || id === 'hillshade' ? 1 : 0.92))
+      overlay.setOpacity(opacity[id] ?? (liteMode ? 0.38 : (layer.ind.rgb || id === 'hillshade' ? 1 : 0.92)))
       overlay.setZIndex(300 + index)
     })
     overlays.current.forEach((o, id) => { if (!wanted.has(id)) { o.remove(); overlays.current.delete(id) } })
@@ -2203,20 +2082,6 @@ export default function IndicatorMap({
           <Globe2 size={15}/>
           <span>Google Earth 3D</span>
           <b className="ix-btn-badge">{view3d ? '3D Active' : 'Orbit'}</b>
-        </button>
-
-        <button
-          className="ix-tb-btn"
-          onClick={() => {
-            if (map.current) {
-              fit75PercentAoi(map.current, true)
-            }
-          }}
-          title="Zoom and center directly on Area of Interest (AOI)"
-        >
-          <LocateFixed size={15}/>
-          <span>Zoom to AOI</span>
-          <b className="ix-btn-badge">Focus AOI</b>
         </button>
 
         <button
@@ -3670,57 +3535,6 @@ export default function IndicatorMap({
                 {Object.keys(picked.values).length === 0 && <p>{t('map.noPixel')}</p>}
               </>
             )}
-          </div>
-        )}
-
-        {mineralOverlay && (
-          <div
-            style={{
-              position: 'absolute',
-              top: 70,
-              right: 16,
-              zIndex: 900,
-              background: 'rgba(15, 23, 42, 0.88)',
-              backdropFilter: 'blur(10px)',
-              border: `1.5px solid ${mineralOverlay.color}`,
-              borderRadius: 12,
-              padding: '10px 14px',
-              color: '#ffffff',
-              boxShadow: '0 10px 25px rgba(0,0,0,0.4)',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: 6,
-              maxWidth: 280,
-            }}
-          >
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                <span style={{ width: 10, height: 10, borderRadius: '50%', background: mineralOverlay.color, boxShadow: `0 0 8px ${mineralOverlay.color}` }} />
-                <strong style={{ fontSize: 12, color: '#f8fafc' }}>{mineralOverlay.mineralName}</strong>
-              </div>
-              <button
-                type="button"
-                onClick={() => setMineralOverlay(null)}
-                style={{ background: 'transparent', border: 'none', color: '#94a3b8', cursor: 'pointer', padding: 2 }}
-                title="Hide mineral points"
-              >
-                <X size={14} />
-              </button>
-            </div>
-            <div style={{ fontSize: 11, color: '#cbd5e1', display: 'flex', justifyContent: 'space-between' }}>
-              <span><b>{mineralOverlay.points.length}</b> anomalous clusters</span>
-              <span style={{ color: '#fbbf24', fontWeight: 700, fontSize: 10 }}>Likely (Indicated)</span>
-            </div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 6, paddingTop: 4, borderTop: '1px solid rgba(255,255,255,0.1)', fontSize: 10 }}>
-              <label style={{ display: 'flex', alignItems: 'center', gap: 5, cursor: 'pointer', color: '#94a3b8' }}>
-                <input
-                  type="checkbox"
-                  checked={mrdsVisible}
-                  onChange={e => setMrdsVisible(e.target.checked)}
-                />
-                <span>USGS MRDS Historic Reports</span>
-              </label>
-            </div>
           </div>
         )}
 

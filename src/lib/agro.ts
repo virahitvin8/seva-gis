@@ -218,143 +218,145 @@ export function ndviClass(v: number): { label: string; tone: Tone } {
   return { label: 'Little green cover', tone: 'bad' }
 }
 
-export function kidFriendlyIndicator(id: string, v: number, stressPct = 0): { label: string; note: string; tone: Tone } {
+export function kidFriendlyIndicator(
+  id: string,
+  v: number,
+  stressPct = 0,
+  t: (k: string, fb?: string) => string = (_k, fb) => fb || ''
+): { label: string; note: string; tone: Tone } {
   switch (id) {
     case 'ndvi': {
       const cls = ndviClass(v)
-      const condition = v >= 0.6 ? 'Most of the field has strong green cover in this image.' : v >= 0.45 ? 'The field has a steady green-cover signal.' : v >= 0.3 ? 'Green cover is still building, or parts of the field are thinner.' : 'There is little green cover in this image; this can be normal after harvest or early planting.'
+      const condition = v >= 0.6 ? t('agro.ndviStrong', 'Most of the field has strong green cover in this image.') : v >= 0.45 ? t('agro.ndviSteady', 'The field has a steady green-cover signal.') : v >= 0.3 ? t('agro.ndviBuilding', 'Green cover is still building, or parts of the field are thinner.') : t('agro.ndviLow', 'There is little green cover in this image; this can be normal after harvest or early planting.')
       return {
-        label: 'Plant Health (NDVI)',
-        note: `NDVI is ${v.toFixed(2)} (a 0–1 style score, not a percent). ${condition} About ${stressPct.toFixed(0)}% of clear field pixels fall below the app's low-cover flag. Walk those patches and compare with the crop's age; this image cannot tell the cause by itself.`,
+        label: t('agro.ind.ndvi', 'Plant Health (NDVI)'),
+        note: `NDVI = ${v.toFixed(2)}. ${condition} (${stressPct.toFixed(0)}% < 0.30).`,
         tone: cls.tone
       }
     }
     case 'evi': {
-      const condition = v >= 0.45 ? 'The canopy looks full in this pass.' : v >= 0.3 ? 'The canopy is filling in.' : 'The image shows lighter plant cover.'
       return {
-        label: 'Canopy cover (EVI)',
-        note: `EVI is ${v.toFixed(2)}. ${condition} Compare with the same field over time, and check thin-looking patches in person; crop stage and weeds can change this reading.`,
+        label: t('agro.ind.evi', 'Canopy cover (EVI)'),
+        note: `EVI = ${v.toFixed(2)}. ${v >= 0.45 ? t('agro.eviFull', 'Canopy looks full in this pass.') : t('agro.eviFilling', 'Canopy cover is filling in.')}`,
         tone: v >= 0.4 ? 'good' : v >= 0.25 ? 'neutral' : 'warn'
       }
     }
     case 'savi': {
-      const condition = v >= 0.4 ? 'Plants cover much of the soil in this image.' : 'Soil is still visible between plants, which can be expected early in the season.'
       return {
-        label: 'Crop cover with soil showing (SAVI)',
-        note: `SAVI is ${v.toFixed(2)}. ${condition} Use it to follow crop cover as it closes over the rows; it does not measure yield.`,
+        label: t('agro.ind.savi', 'Soil-adjusted cover (SAVI)'),
+        note: `SAVI = ${v.toFixed(2)}.`,
         tone: v >= 0.35 ? 'good' : 'neutral'
       }
     }
     case 'msavi': {
       return {
-        label: 'Young crop cover (MSAVI)',
-        note: `MSAVI is ${v.toFixed(2)}. It helps track sparse cover where soil is visible. A low value can simply mean the crop has not filled the rows yet; check planting date and field edges.`,
+        label: t('agro.ind.msavi', 'Young crop cover (MSAVI)'),
+        note: `MSAVI = ${v.toFixed(2)}.`,
         tone: v >= 0.35 ? 'good' : 'neutral'
       }
     }
     case 'gndvi': {
       return {
-        label: 'Leaf greenness signal (GNDVI)',
-        note: `GNDVI is ${v.toFixed(2)}. It gives another view of leaf greenness, but it cannot confirm a nitrogen shortage. If a patch looks pale, compare crop age and ask for a soil or leaf test before changing fertilizer.`,
+        label: t('agro.ind.gndvi', 'Leaf greenness (GNDVI)'),
+        note: `GNDVI = ${v.toFixed(2)}.`,
         tone: v >= 0.5 ? 'good' : v >= 0.35 ? 'neutral' : 'warn'
       }
     }
     case 'ndre': {
       return {
-        label: 'Mature canopy greenness (NDRE)',
-        note: `NDRE is ${v.toFixed(2)}. It can help compare dense crop areas that look alike from above. A low patch is a reason to inspect, not proof of nitrogen hunger or an early diagnosis.`,
+        label: t('agro.ind.ndre', 'Canopy chlorophyll (NDRE)'),
+        note: `NDRE = ${v.toFixed(2)}.`,
         tone: v >= 0.35 ? 'good' : 'warn'
       }
     }
     case 'cire': {
       return {
-        label: 'Leaf colour signal (CIre)',
-        note: `CIre is ${v.toFixed(2)}. Higher readings often go with greener leaves in this image. Compare the same crop and growth stage; this is not a direct leaf test or fertilizer recommendation.`,
+        label: t('agro.ind.cire', 'Leaf colour signal (CIre)'),
+        note: `CIre = ${v.toFixed(2)}.`,
         tone: v >= 1.2 ? 'good' : 'neutral'
       }
     }
     case 'nbr': {
       return {
-        label: 'Crop cover change signal (NBR)',
-        note: `NBR is ${v.toFixed(2)}. Use the map to spot areas that look different from the rest, then check for harvest, dry residue, fire, or crop damage on the ground. The score alone cannot identify what happened.`,
+        label: t('agro.ind.nbr', 'Crop cover change (NBR)'),
+        note: `NBR = ${v.toFixed(2)}.`,
         tone: v >= 0.3 ? 'good' : 'warn'
       }
     }
     case 'ndwi': {
       return {
-        label: 'Surface water signal (NDWI)',
-        note: `NDWI is ${v.toFixed(2)}. A higher signal can mark open water or very wet surfaces. Check low spots after rain; this satellite score alone cannot confirm flooding or drainage.`,
+        label: t('agro.ind.ndwi', 'Surface water (NDWI)'),
+        note: `NDWI = ${v.toFixed(2)}.`,
         tone: v > 0.1 ? 'bad' : 'good'
       }
     }
     case 'mndwi': {
       return {
-        label: 'Open-water check (MNDWI)',
-        note: `MNDWI is ${v.toFixed(2)}. Use bright patches as places to check for standing water, wet soil, or a non-field surface. Confirm in person before changing drainage.`,
+        label: t('agro.ind.mndwi', 'Open-water check (MNDWI)'),
+        note: `MNDWI = ${v.toFixed(2)}.`,
         tone: v > 0 ? 'warn' : 'good'
       }
     }
     case 'ndmi': {
-      const condition = v >= 0.2 ? 'The canopy has a stronger moisture signal in this pass.' : v >= 0.05 ? 'The canopy moisture signal is in the middle range.' : 'The canopy moisture signal is low.'
       return {
-        label: 'Canopy moisture signal (NDMI)',
-        note: `NDMI is ${v.toFixed(2)}. ${condition} Check soil near the roots and compare with recent rain before deciding to irrigate; this is not a soil moisture reading.`,
+        label: t('agro.ind.ndmi', 'Canopy moisture (NDMI)'),
+        note: `NDMI = ${v.toFixed(2)}.`,
         tone: v >= 0.15 ? 'good' : v >= 0 ? 'neutral' : 'bad'
       }
     }
     case 'msi': {
       return {
-        label: 'Canopy dryness signal (MSI)',
-        note: `MSI is ${v.toFixed(2)}. Higher values can point to a drier-looking canopy. Check the affected rows and soil moisture before planning irrigation.`,
+        label: t('agro.ind.msi', 'Canopy dryness (MSI)'),
+        note: `MSI = ${v.toFixed(2)}.`,
         tone: v <= 0.9 ? 'good' : 'warn'
       }
     }
     case 'ndbi': {
       return {
-        label: 'Bare or built surface signal (NDBI)',
-        note: `NDBI is ${v.toFixed(2)}. Use the map to find exposed or built-looking patches; dry soil, roads, roofs, and crop residue can look similar from space.`,
+        label: t('agro.ind.ndbi', 'Bare or built surface (NDBI)'),
+        note: `NDBI = ${v.toFixed(2)}.`,
         tone: v < 0 ? 'good' : 'neutral'
       }
     }
     case 'bsi': {
       return {
-        label: 'Exposed soil signal (BSI)',
-        note: `BSI is ${v.toFixed(2)}. Brighter areas may have more soil showing between rows. Check whether this is expected for the crop stage or a patch where plants failed to establish.`,
+        label: t('agro.ind.bsi', 'Exposed soil (BSI)'),
+        note: `BSI = ${v.toFixed(2)}.`,
         tone: v < 0 ? 'good' : 'neutral'
       }
     }
     case 'stress': {
       return {
-        label: 'Combined stress flag',
-        note: `The app's stress flag is ${Math.round(v * 100)} out of 100. It combines several satellite signals to highlight a patch for a closer look; it does not identify a cause or promise advance warning.`,
+        label: t('agro.ind.stress', 'Combined stress flag'),
+        note: `${Math.round(v * 100)} / 100`,
         tone: v <= 0.2 ? 'good' : 'bad'
       }
     }
     case 'reip': {
       return {
-        label: 'Canopy colour point (REIP)',
-        note: `REIP is ${v.toFixed(1)} nm. It tracks a change in the crop's colour response. Compare like-for-like crop stages; it is not a direct nitrogen or maturity test.`,
+        label: t('agro.ind.reip', 'Red-edge inflection (REIP)'),
+        note: `REIP = ${v.toFixed(1)} nm.`,
         tone: v >= 710 ? 'good' : 'neutral'
       }
     }
     case 'lai': {
       return {
-        label: 'Estimated leaf cover (LAI)',
-        note: `The model estimates ${v.toFixed(1)} m² of leaf area per m² of ground. Treat this as a rough canopy-cover guide, not a leaf count or a harvest estimate.`,
+        label: t('agro.ind.lai', 'Leaf Area Index (LAI)'),
+        note: `LAI = ${v.toFixed(1)} m²/m².`,
         tone: v >= 2 ? 'good' : 'neutral'
       }
     }
     case 'chla': {
       return {
-        label: 'Leaf greenness estimate (CIgreen)',
-        note: `CIgreen is ${v.toFixed(2)}. It is a satellite estimate related to leaf greenness, not a measurement of chlorophyll in a leaf sample or a prediction of grain or fruit size.`,
+        label: t('agro.ind.chla', 'Leaf greenness est. (CIgreen)'),
+        note: `CIgreen = ${v.toFixed(2)}.`,
         tone: v >= 2.5 ? 'good' : 'neutral'
       }
     }
     default:
       return {
         label: id.toUpperCase(),
-        note: `${id.toUpperCase()} is ${v.toFixed(2)} in this image. Use the coloured map to find areas to inspect, and confirm important decisions in the field.`,
+        note: `${id.toUpperCase()} = ${v.toFixed(2)}.`,
         tone: 'neutral'
       }
   }
@@ -362,58 +364,67 @@ export function kidFriendlyIndicator(id: string, v: number, stressPct = 0): { la
 
 const f = (v: number, d = 1) => (Number.isFinite(v) ? v.toFixed(d) : '—')
 
-export function weatherParams(w: Weather): Param[] {
+export function weatherParams(
+  w: Weather,
+  t: (k: string, fb?: string) => string = (_k, fb) => fb || ''
+): Param[] {
   const bal = w.rain7 - w.et0Past7, balNext = w.rainNext7 - w.et0Next7
   const heat = w.tmaxNext7 >= 38, frost = w.tminNext7 <= 2
   const disease = w.rh >= 85 && w.temp >= 18 && w.temp <= 30
   return [
-    // --- Essential Data (Default View) ---
-    { label: 'Air temperature', value: `${f(w.temp)} °C`, note: `Today is forecast at ${f(w.tminToday, 0)}–${f(w.tmaxToday, 0)} °C. The coming week reaches ${f(w.tmaxNext7, 0)} °C high and ${f(w.tminNext7, 0)} °C low; check local conditions if heat or cold is forecast.`, tone: heat || frost ? 'warn' : 'neutral' },
-    { label: 'Rain forecast, next 7 days', value: `${f(w.rainNext7)} mm`, note: `${w.rainNext7 >= 15 ? 'Rain is in the forecast.' : 'Only a little rain is forecast.'} Check the local forecast again before irrigation or field work.`, tone: 'neutral' },
-    { label: 'Reference water demand (ET₀)', value: `${f(w.et0Past7)} mm`, note: `Weekly reference evapotranspiration (${f(w.et0Past7 / 7, 1)} mm/day average). Standard atmospheric water demand estimate.`, tone: 'neutral' },
-    { label: 'Humidity', value: `${f(w.rh, 0)} %`, note: `${w.rh >= 80 ? 'Air is humid.' : 'Air is not especially humid.'} When it is warm and humid, check leaves for disease symptoms.`, tone: disease ? 'warn' : 'neutral' },
-    { label: 'Wind', value: `${f(w.wind)} km/h`, note: `${w.wind > 20 ? 'Wind may carry spray off target.' : 'Winds are lighter in this forecast.'} Check wind at the field before spraying.`, tone: w.wind > 20 ? 'warn' : 'neutral' },
-    // --- More Details ---
-    { label: 'Air dryness for crops (VPD)', value: `${f(w.vpd, 2)} kPa`, note: `${w.vpd > 2 ? 'The air may draw water from leaves quickly.' : w.vpd < 0.4 ? 'The air is very damp.' : 'The air is in a moderate dryness range.'} Check the crop and soil together.`, tone: w.vpd > 2 ? 'warn' : 'neutral' },
-    { label: 'Rain, last 7 days', value: `${f(w.rain7)} mm`, note: `${f(w.rain30, 0)} mm is estimated for the last 30 days. Compare this with your rain gauge.`, tone: 'neutral' },
-    { label: 'UV index', value: f(w.uv, 1), note: `Forecast daily peak is ${f(w.uvMax, 1)}. Sun exposure intensity index.`, tone: w.uvMax >= 8 ? 'warn' : 'neutral' },
-    { label: 'Solar energy today', value: `${f(w.radToday)} MJ/m²`, note: 'A weather estimate of sunlight reaching the ground today.', tone: 'neutral' },
-    { label: 'Rain minus reference demand, past 7 days', value: `${bal >= 0 ? '+' : ''}${f(bal)} mm`, note: `${bal < -15 ? 'Reference demand was greater than recorded rain.' : bal < 0 ? 'Rain was a little below reference demand.' : 'Recorded rain met or exceeded reference demand.'} Weather balance.`, tone: bal < -15 ? 'warn' : bal < 0 ? 'neutral' : 'good' },
-    { label: 'Rain minus reference demand, next 7 days', value: `${balNext >= 0 ? '+' : ''}${f(balNext)} mm`, note: `${balNext < -20 ? 'The forecast points to a dry week.' : balNext < 0 ? 'Some water demand may exceed forecast rain.' : 'Forecast rain may meet reference demand.'}`, tone: balNext < -20 ? 'warn' : 'neutral' },
-    { label: 'Accumulated warmth (GDD)', value: `${f(w.gdd30, 0)} °C·d`, note: 'A running temperature total used to compare crop development.', tone: 'neutral' },
-    { label: 'Heat / frost outlook', value: heat ? 'Heat may occur' : frost ? 'Cold may occur' : 'No strong alert', note: `Forecast range for next week is ${f(w.tminNext7, 0)}–${f(w.tmaxNext7, 0)} °C.`, tone: heat || frost ? 'warn' : 'good' },
+    // --- Live + Past + Projected Essential View ---
+    { label: t('agro.w.tempLive', 'Air temperature (Live & Range)'), value: `${f(w.temp)} °C`, note: `Today ${f(w.tminToday, 0)}–${f(w.tmaxToday, 0)} °C · Next 7d: ${f(w.tminNext7, 0)}–${f(w.tmaxNext7, 0)} °C`, tone: heat || frost ? 'warn' : 'neutral' },
+    { label: t('agro.w.rainPast7', 'Rain, past 7 days'), value: `${f(w.rain7)} mm`, note: `Past 30 days: ${f(w.rain30, 0)} mm`, tone: 'neutral' },
+    { label: t('agro.w.rainNext7', 'Rain forecast, next 7 days'), value: `${f(w.rainNext7)} mm`, note: `${w.rainNext7 >= 15 ? 'Measurable rain forecast.' : 'Low precipitation forecast.'}`, tone: 'neutral' },
+    { label: t('agro.w.tempNext7', 'Projected temp (Next 7 days)'), value: `${f(w.tminNext7, 0)}–${f(w.tmaxNext7, 0)} °C`, note: `7-day projected min–max temperature band.`, tone: heat || frost ? 'warn' : 'neutral' },
+    { label: t('agro.w.et0', 'Reference water demand (ET₀)'), value: `${f(w.et0Past7)} mm`, note: `Weekly reference evapotranspiration (${f(w.et0Past7 / 7, 1)} mm/day)`, tone: 'neutral' },
+    { label: t('agro.w.humidity', 'Humidity (Live)'), value: `${f(w.rh, 0)} %`, note: `${w.rh >= 80 ? 'Humid conditions.' : 'Moderate humidity.'}`, tone: disease ? 'warn' : 'neutral' },
+    { label: t('agro.w.wind', 'Wind (Live)'), value: `${f(w.wind)} km/h`, note: `${w.wind > 20 ? 'High wind; avoid spraying.' : 'Calm-to-light winds.'}`, tone: w.wind > 20 ? 'warn' : 'neutral' },
+    // --- Additional Weather Details ---
+    { label: t('agro.w.vpd', 'Air dryness for crops (VPD)'), value: `${f(w.vpd, 2)} kPa`, note: `Vapour pressure deficit`, tone: w.vpd > 2 ? 'warn' : 'neutral' },
+    { label: t('agro.w.rain30', 'Rain, past 30 days'), value: `${f(w.rain30, 0)} mm`, note: `30-day cumulative rainfall`, tone: 'neutral' },
+    { label: t('agro.w.uv', 'UV index'), value: f(w.uv, 1), note: `Forecast daily peak UV: ${f(w.uvMax, 1)}`, tone: w.uvMax >= 8 ? 'warn' : 'neutral' },
+    { label: t('agro.w.solar', 'Solar energy today'), value: `${f(w.radToday)} MJ/m²`, note: 'Incoming shortwave radiation today.', tone: 'neutral' },
+    { label: t('agro.w.balPast', 'Water balance, past 7 days'), value: `${bal >= 0 ? '+' : ''}${f(bal)} mm`, note: `Rain minus ET₀ (past 7 days)`, tone: bal < -15 ? 'warn' : bal < 0 ? 'neutral' : 'good' },
+    { label: t('agro.w.balNext', 'Water balance, next 7 days'), value: `${balNext >= 0 ? '+' : ''}${f(balNext)} mm`, note: `Forecast rain minus ET₀`, tone: balNext < -20 ? 'warn' : 'neutral' },
+    { label: t('agro.w.gdd', 'Accumulated warmth (GDD)'), value: `${f(w.gdd30, 0)} °C·d`, note: '30-day Growing Degree Days (Base 10°C).', tone: 'neutral' },
+    { label: t('agro.w.outlook', 'Heat / frost outlook'), value: heat ? t('agro.w.heatAlert', 'Heat alert') : frost ? t('agro.w.coldAlert', 'Cold alert') : t('agro.w.normal', 'Within normal range'), note: `${f(w.tminNext7, 0)}–${f(w.tmaxNext7, 0)} °C`, tone: heat || frost ? 'warn' : 'good' },
   ]
 }
 
-export function soilWaterParams(w: Weather): Param[] {
+export function soilWaterParams(
+  w: Weather,
+  t: (k: string, fb?: string) => string = (_k, fb) => fb || ''
+): Param[] {
   const pct = (v: number) => `${f(v * 100, 0)} %`
   const root = w.soilM.d9_27
   const dailyEt = Number.isFinite(w.et0Past7) ? Math.max(0.5, +(w.et0Past7 / 7).toFixed(1)) : 3.5
   return [
-    { label: 'Evapotranspiration (ET)', value: `${f(dailyEt, 1)} mm/day`, note: 'Daily crop evapotranspiration rate (ET₀). Reference atmospheric water loss across root zone and canopy.', tone: dailyEt > 5 ? 'warn' : 'neutral' },
-    { label: 'Estimated daily drop', value: `${f(dailyEt, 1)} mm/day`, note: 'Estimated daily soil moisture drop due to evapotranspiration and field drainage.', tone: 'neutral' },
-    { label: 'Soil moisture 9–27 cm (Root zone)', value: pct(root), note: 'Estimated moisture below the surface in active root zone. Check soil in the crop’s root zone; broad-area model.', tone: root < 0.12 ? 'warn' : root < 0.2 ? 'neutral' : 'good' },
-    { label: 'Soil moisture 0–1 cm (Surface)', value: pct(w.soilM.d0_1), note: 'Estimated moisture in the top skin of soil. Can change quickly after sun or rain.', tone: 'neutral' },
-    { label: 'Soil temperature at 6 cm (Root zone)', value: `${f(w.soilT.d6)} °C`, note: `${w.soilT.d6 < 10 ? 'Cool soil indicated.' : w.soilT.d6 > 35 ? 'Hot soil indicated.' : 'Moderate soil warmth.'} Key depth for active root respiration.`, tone: w.soilT.d6 < 10 || w.soilT.d6 > 35 ? 'warn' : 'neutral' },
-    { label: 'Soil moisture 3–9 cm', value: pct(w.soilM.d3_9), note: 'A model estimate around shallow roots. If seedlings look limp, feel the soil at their root depth before watering.', tone: w.soilM.d3_9 < 0.12 ? 'warn' : 'neutral' },
-    { label: 'Soil moisture 27–81 cm', value: pct(w.soilM.d27_81), note: 'A deeper-layer estimate. Whether roots can reach this water depends on the crop and soil layers.', tone: 'neutral' },
-    { label: 'Soil temperature at surface', value: `${f(w.soilT.d0)} °C`, note: 'Modelled ground temperature at the surface; use a thermometer in the field for seed or planting decisions.', tone: 'neutral' },
-    { label: 'Soil temperature at 18 cm', value: `${f(w.soilT.d18)} °C`, note: 'A model estimate below the surface. Local shade, moisture, and soil cover can change the temperature in your field.', tone: 'neutral' },
-    { label: 'Soil temperature at 54 cm', value: `${f(w.soilT.d54)} °C`, note: 'A broad-area estimate of deeper soil temperature, not a direct reading from the farm.', tone: 'neutral' },
+    { label: t('agro.sw.et', 'Evapotranspiration (ET)'), value: `${f(dailyEt, 1)} mm/day`, note: 'Daily crop evapotranspiration rate (ET₀).', tone: dailyEt > 5 ? 'warn' : 'neutral' },
+    { label: t('agro.sw.rootMoist', 'Soil moisture 9–27 cm (Root zone)'), value: pct(root), note: 'Modelled root-zone soil moisture.', tone: root < 0.12 ? 'warn' : root < 0.2 ? 'neutral' : 'good' },
+    { label: t('agro.sw.surfMoist', 'Soil moisture 0–1 cm (Surface)'), value: pct(w.soilM.d0_1), note: 'Top 1 cm surface moisture estimate.', tone: 'neutral' },
+    { label: t('agro.sw.temp6', 'Soil temperature at 6 cm'), value: `${f(w.soilT.d6)} °C`, note: 'Root-zone soil temperature.', tone: w.soilT.d6 < 10 || w.soilT.d6 > 35 ? 'warn' : 'neutral' },
+    { label: t('agro.sw.moist3_9', 'Soil moisture 3–9 cm'), value: pct(w.soilM.d3_9), note: 'Shallow root-zone moisture estimate.', tone: w.soilM.d3_9 < 0.12 ? 'warn' : 'neutral' },
+    { label: t('agro.sw.moist27_81', 'Soil moisture 27–81 cm'), value: pct(w.soilM.d27_81), note: 'Deep subsoil moisture estimate.', tone: 'neutral' },
+    { label: t('agro.sw.temp0', 'Soil temperature at surface'), value: `${f(w.soilT.d0)} °C`, note: 'Modelled surface ground temperature.', tone: 'neutral' },
+    { label: t('agro.sw.temp18', 'Soil temperature at 18 cm'), value: `${f(w.soilT.d18)} °C`, note: 'Subsurface soil temperature estimate.', tone: 'neutral' },
+    { label: t('agro.sw.temp54', 'Soil temperature at 54 cm'), value: `${f(w.soilT.d54)} °C`, note: 'Deep soil temperature estimate.', tone: 'neutral' },
   ]
 }
 
-export function soilParams(s: Soil): Param[] {
+export function soilParams(
+  s: Soil,
+  t: (k: string, fb?: string) => string = (_k, fb) => fb || ''
+): Param[] {
   const top = (k: string) => s[k]?.depths[0], mid = (k: string) => s[k]?.depths[1]
   const clay = top('clay'), sand = top('sand'), silt = top('silt'), ph = top('phh2o'), soc = top('soc'), n = top('nitrogen'), cec = top('cec'), bd = top('bdod')
-  const phMeaning = ph < 5.5 ? 'on the acidic side' : ph > 8 ? 'on the alkaline side' : 'within a broad middle range'
   return [
-    { label: 'Soil texture', value: textureClass(clay, sand, silt), note: `Model estimate: ${f(sand, 0)}% sand, ${f(silt, 0)}% silt, and ${f(clay, 0)}% clay near the surface. Sandy soil often drains faster; more clay can hold water longer. Check a handful of soil to confirm.`, tone: 'neutral' },
-    { label: 'Soil pH', value: f(ph, 1), note: `The model places this soil ${phMeaning}. pH can affect how available nutrients are, but this is a regional estimate. Get a soil test before adding lime, gypsum, ash, or fertilizer.`, tone: ph < 5.5 || ph > 8 ? 'warn' : 'neutral' },
-    { label: 'Organic carbon', value: `${f(soc)} g/kg`, note: `Estimated carbon in the topsoil: ${f(soc)} g/kg. Carbon is part of soil organic matter, which helps soil hold structure and nutrients. Confirm with a soil test before changing inputs.`, tone: soc < 10 ? 'warn' : 'neutral' },
-    { label: 'Total nitrogen', value: `${f(n, 2)} g/kg`, note: `Estimated total nitrogen in the topsoil. It is not the same as nitrogen immediately available to this crop; use a soil test and crop advice to plan fertilizer.`, tone: n < 1 ? 'warn' : 'neutral' },
-    { label: 'Nutrient-holding capacity (CEC)', value: `${f(cec)} cmol/kg`, note: `CEC estimates how well soil can hold some nutrients. Lower values can mean nutrients wash through more easily, but fertilizer timing should follow a field test and crop plan.`, tone: cec < 10 ? 'warn' : 'neutral' },
-    { label: 'Bulk density', value: `${f(bd, 2)} kg/dm³`, note: `This model estimates how tightly packed the soil is. If roots struggle or water ponds, check the soil with a spade; do not till deeply from this number alone.`, tone: bd > 1.6 ? 'warn' : 'neutral' },
-    { label: 'Clay at 5–15 cm', value: `${f(mid('clay'), 0)} %`, note: 'Regional estimate of clay just below the surface. Compare it with a soil pit; a local layer can affect how quickly water moves down.', tone: 'neutral' },
+    { label: t('agro.s.texture', 'Soil texture'), value: textureClass(clay, sand, silt), note: `${f(sand, 0)}% sand, ${f(silt, 0)}% silt, ${f(clay, 0)}% clay (SoilGrids 250m)`, tone: 'neutral' },
+    { label: t('agro.s.ph', 'Soil pH'), value: f(ph, 1), note: 'Topsoil pH estimate (confirm with soil test).', tone: ph < 5.5 || ph > 8 ? 'warn' : 'neutral' },
+    { label: t('agro.s.soc', 'Organic carbon'), value: `${f(soc)} g/kg`, note: 'Estimated soil organic carbon (0–5 cm).', tone: soc < 10 ? 'warn' : 'neutral' },
+    { label: t('agro.s.nitrogen', 'Total nitrogen'), value: `${f(n, 2)} g/kg`, note: 'Estimated total topsoil nitrogen.', tone: n < 1 ? 'warn' : 'neutral' },
+    { label: t('agro.s.cec', 'Nutrient-holding capacity (CEC)'), value: `${f(cec)} cmol/kg`, note: 'Cation exchange capacity estimate.', tone: cec < 10 ? 'warn' : 'neutral' },
+    { label: t('agro.s.bd', 'Bulk density'), value: `${f(bd, 2)} kg/dm³`, note: 'Soil compaction / bulk density estimate.', tone: bd > 1.6 ? 'warn' : 'neutral' },
+    { label: t('agro.s.clay5_15', 'Clay at 5–15 cm'), value: `${f(mid('clay'), 0)} %`, note: 'Subsurface clay fraction estimate.', tone: 'neutral' },
   ]
 }

@@ -123,10 +123,10 @@ export default function Guide() {
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 2 }}>
                       <Icon size={14} style={{ color: 'var(--green)' }} />
-                      <strong style={{ fontSize: 13 }}>{s.title}</strong>
+                      <strong style={{ fontSize: 13 }}>{t(`guide.step${s.step}.title`, s.title)}</strong>
                     </div>
                     <span style={{ fontSize: 12, color: 'var(--muted, #666)', lineHeight: 1.4, display: 'block' }}>
-                      {s.desc}
+                      {t(`guide.step${s.step}.desc`, s.desc)}
                     </span>
                   </div>
                 </li>

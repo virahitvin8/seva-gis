@@ -1,9 +1,7 @@
-import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
+import { createContext, useContext, useState, type ReactNode } from 'react'
 import { detectAppRuntime, type UIMode } from './appRuntime'
 
 export { detectAppRuntime, type UIMode }
-
-const STORAGE_MODE_KEY = 'seva-ui-mode'
 
 interface UIModeContextValue {
   mode: UIMode
@@ -13,41 +11,27 @@ interface UIModeContextValue {
 }
 
 const UIModeContext = createContext<UIModeContextValue>({
-  mode: 'lite',
+  mode: 'pro',
   setMode: () => {},
   isApp: false,
-  canSwitchMode: true,
+  canSwitchMode: false,
 })
 
+/**
+ * Enforces strict platform separation:
+ * - Mobile Field App (`isApp === true`): exclusively runs Simplified Mode (`'lite'`).
+ * - Researcher / Scholar Web Portal (`isApp === false`): exclusively runs Advanced Workbench (`'pro'`).
+ */
 export function UIModeProvider({ children }: { children: ReactNode }) {
   const [isApp] = useState<boolean>(() => detectAppRuntime())
-  const [mode, setModeState] = useState<UIMode>(() => {
-    if (detectAppRuntime()) return 'lite'
-    try {
-      const saved = typeof localStorage !== 'undefined' ? localStorage.getItem(STORAGE_MODE_KEY) : null
-      if (saved === 'lite' || saved === 'pro') return saved
-    } catch {}
-    // Default web experience starts in clean Simplified mode unless user picks Advanced (Pro)
-    return 'lite'
-  })
+  const enforcedMode: UIMode = isApp ? 'lite' : 'pro'
 
-  useEffect(() => {
-    if (isApp && mode !== 'lite') setModeState('lite')
-  }, [isApp, mode])
-
-  const setMode = (next: UIMode) => {
-    if (isApp) {
-      setModeState('lite')
-      return
-    }
-    setModeState(next)
-    try {
-      localStorage.setItem(STORAGE_MODE_KEY, next)
-    } catch {}
+  const setMode = (_next: UIMode) => {
+    // Platform mode is strictly determined by runtime (Web Portal = pro, Mobile App = lite).
   }
 
   return (
-    <UIModeContext.Provider value={{ mode: isApp ? 'lite' : mode, setMode, isApp, canSwitchMode: !isApp }}>
+    <UIModeContext.Provider value={{ mode: enforcedMode, setMode, isApp, canSwitchMode: false }}>
       {children}
     </UIModeContext.Provider>
   )

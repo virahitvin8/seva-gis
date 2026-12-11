@@ -17,6 +17,8 @@ import {
 import { dispatchReportEmail } from './server/directMailService.js'
 import { applyCorsHeaders } from './server/corsPolicy.js'
 import { createScoutSession, submitScoutData, getScoutSession } from './server/scoutBeaconService.js'
+// @ts-expect-error untyped JS module
+import { handleGoogleOAuthRoutes } from './server/googleOAuthCore.js'
 
 import siteConfiguration from './.figma/make/site.json' with { type: 'json' }
 
@@ -141,6 +143,7 @@ export default defineConfig(({ mode }) => {
       tailwindcss(),
       sevaVersionStampPlugin(buildStamp),
       sevaEmailServerPlugin(),
+      sevaGoogleAuthDevPlugin(),
       sevaScoutBeaconPlugin(),
       sevaSecurityAuditPlugin(),
       figmaSiteConfiguration(siteConfiguration),
@@ -171,6 +174,23 @@ export default defineConfig(({ mode }) => {
     },
   }
 })
+
+/** Vite dev middleware for Google OAuth status, URL, callback & single-use ticket exchange */
+function sevaGoogleAuthDevPlugin(): Plugin {
+  return {
+    name: 'seva-google-auth-dev',
+    configureServer(server) {
+      server.middlewares.use(async (req, res, next) => {
+        const urlPath = (req.url || '/').split('?')[0]
+        if (!urlPath.startsWith('/api/auth/google/')) {
+          return next()
+        }
+        const handled = await handleGoogleOAuthRoutes(req, res, urlPath)
+        if (!handled) return next()
+      })
+    },
+  }
+}
 
 /** Vite server middleware to proxy /api/send-report directly to EmailOctopus API */
 

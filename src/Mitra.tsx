@@ -2,11 +2,14 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import type React from 'react'
 import { ChevronLeft, ChevronRight, X } from 'lucide-react'
 import { mitraDp } from './assets/brand'
+import { useI18n } from './lib/i18n'
 
 export type TourStep = {
   sel: string
   title: string
   body: string
+  titleKey?: string
+  bodyKey?: string
   action?: () => void
   mode: 'lite' | 'pro'
 }
@@ -99,43 +102,36 @@ export const ALL_STEPS: TourStep[] = [
   },
   {
     mode: 'pro',
-    sel: '[data-tour-id="pro-handy-gps"]',
-    title: 'Handy GPS field walking',
-    body: 'Walk along field boundaries or drop corner waypoints live right beneath the map and save the measured outline straight to your farm list.',
-    action: () => revealAndScroll('[data-tour-id="pro-handy-gps"]'),
+    sel: '[data-tour-id="pro-live-accuracy"], .live-accuracy-badge',
+    titleKey: 'tour.pro.accuracy.title',
+    bodyKey: 'tour.pro.accuracy.body',
+    title: 'Live Observation Quality %',
+    body: 'Displays estimated Sentinel-2 scene quality based on cloud cover and pass recency, with Sentinel-1 radar pass status under Expert details.',
+    action: () => revealAndScroll('[data-tour-id="pro-live-accuracy"], .live-accuracy-badge'),
   },
   {
     mode: 'pro',
     sel: '[data-tour-id="pro-intelligence"]',
-    title: 'AOI Condition & Spectral Cards',
-    body: 'Live Sentinel-2 Area of Interest Condition (/100 score + NDVI), moisture signals, weather rainfall outlook, and reference citations.',
+    titleKey: 'tour.pro.intel.title',
+    bodyKey: 'tour.pro.intel.body',
+    title: 'AOI Condition & Weather Cards',
+    body: 'Live Sentinel-2 Area of Interest Condition (/100 score + NDVI), moisture signals, past & forecast rainfall, and soil properties.',
     action: () => revealAndScroll('[data-tour-id="pro-intelligence"]'),
   },
   {
     mode: 'pro',
-    sel: '[data-tour-id="pro-water-plan"]',
-    title: 'Water Plan',
-    body: 'Check Water available (mm), Estimated Volume (m³/L), and Estimated Water Required per Day powered by Open-Meteo and SoilGrids.',
-    action: () => revealAndScroll('[data-tour-id="pro-water-plan"]'),
-  },
-  {
-    mode: 'pro',
-    sel: '[data-tour-id="pro-analysis-lab"]',
-    title: 'Satellite Analysis Lab',
-    body: 'Inspect true-colour imagery, land cover, spectral indices, seasonal change, and map-based explanations for the selected area.',
+    sel: '[data-tour-id="pro-research-lab"], [data-tour-id="pro-analysis-lab"]',
+    titleKey: 'tour.pro.lab.title',
+    bodyKey: 'tour.pro.lab.body',
+    title: 'Research Lab Drawer',
+    body: 'Open this progressive-disclosure drawer for GEE Cartographic Studio (LULC & Habitat maps), Spectral Indices, and Zonal Distributions.',
     action: () => {
       if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('seva-open-research-lab'))
         window.dispatchEvent(new CustomEvent('seva-set-lab-tab', { detail: 'map' }))
       }
-      revealAndScroll('[data-tour-id="pro-analysis-lab"]')
+      revealAndScroll('[data-tour-id="pro-research-lab"], [data-tour-id="pro-analysis-lab"]')
     },
-  },
-  {
-    mode: 'pro',
-    sel: '[data-tour-id="pro-export-dispatch"]',
-    title: 'Farmer Advisory Dispatch',
-    body: 'Share field alerts and summaries directly via WhatsApp, native SMS / OpenSMS, or Direct Mail dispatch.',
-    action: () => revealAndScroll('[data-tour-id="pro-export-dispatch"]'),
   },
   {
     mode: 'pro',
@@ -256,6 +252,7 @@ export function MitraAvatar({ size = 38 }: { size?: number }) {
 }
 
 function Tour({ onClose }: { onClose: () => void }) {
+  const { t } = useI18n()
   const [steps] = useState<TourStep[]>(resolveActiveSteps)
   const [i, setI] = useState(0)
   const step = steps[i] || steps[0]
@@ -369,13 +366,13 @@ function Tour({ onClose }: { onClose: () => void }) {
         <header>
           <MitraAvatar size={30} />
           <b>NAVI</b>
-          <span>{i + 1} of {steps.length}</span>
-          <button type="button" aria-label="Close tour" onClick={handleSkipAll}>
+          <span>{i + 1} / {steps.length}</span>
+          <button type="button" aria-label={t('tour.close', 'Close tour')} onClick={handleSkipAll}>
             <X size={15} />
           </button>
         </header>
-        <h4>{step.title}</h4>
-        <p>{step.body}</p>
+        <h4>{step.titleKey ? t(step.titleKey, step.title) : step.title}</h4>
+        <p>{step.bodyKey ? t(step.bodyKey, step.body) : step.body}</p>
         <div className="mi-dots">
           {steps.map((_, k) => (
             <button type="button" key={k} aria-label={`Step ${k + 1}`} className={k === i ? 'on' : ''} onClick={() => setI(k)} />
@@ -388,7 +385,7 @@ function Tour({ onClose }: { onClose: () => void }) {
             style={{ background: '#f1f5f9', border: '1.5px solid #cbd5e1', color: '#334155', fontWeight: 700, padding: '7px 12px', borderRadius: 8 }}
             onClick={handleSkipAll}
           >
-            Skip all
+            {t('tour.skipAll', 'Skip all')}
           </button>
           <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
             <button
@@ -397,14 +394,14 @@ function Tour({ onClose }: { onClose: () => void }) {
               style={{ padding: '7px 10px', borderRadius: 8 }}
               onClick={handleSkipStep}
             >
-              Skip step
+              {t('tour.skipStep', 'Skip step')}
             </button>
             <button
               type="button"
               className="mi-ghost"
               disabled={i === 0}
               onClick={() => setI(v => Math.max(0, v - 1))}
-              aria-label="Back"
+              aria-label={t('tour.back', 'Back')}
               style={{ padding: '7px 8px', borderRadius: 8 }}
             >
               <ChevronLeft size={16} />
@@ -415,7 +412,7 @@ function Tour({ onClose }: { onClose: () => void }) {
               onClick={next}
               style={{ background: '#10b981', borderColor: '#10b981', color: '#fff', fontWeight: 700, padding: '7px 14px', borderRadius: 8 }}
             >
-              {i >= steps.length - 1 ? 'Finish' : 'Next'}
+              {i >= steps.length - 1 ? t('tour.finish', 'Finish') : t('tour.next', 'Next')}
               <ChevronRight size={15} />
             </button>
           </div>

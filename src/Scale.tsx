@@ -1,4 +1,5 @@
 import { INDICATORS, MEANING, bandRange, byId } from './lib/indicators'
+import { useI18n } from './lib/i18n'
 
 export function ScaleBox({ id, compact }: { id: string; compact?: boolean }) {
   const bands = MEANING[id]
@@ -86,7 +87,8 @@ export const SCIENTIFIC_TERMS: { id: string; name: string; formula: string; rang
 ]
 
 export function NumbersGuide({ ids = ['ndvi', 'ndmi'] }: { ids?: string[] }) {
-  return <details className="sc-guide"><summary>What these readings suggest for remote review (NDVI, EVI, SAVI, NDMI, etc.)</summary>
+  const { t } = useI18n()
+  return <details className="sc-guide"><summary>{t('scale.guideSummary', 'What these readings suggest for remote review (NDVI, EVI, SAVI, NDMI, etc.)')}</summary>
     <div className="sc-grid">
       {ids.map(id => <ScaleBox key={id} id={id}/>)}
       {GUIDES.map(g => <div className="sc-box" key={g.title}><div className="sc-title"><b>{g.title}</b><span>{g.unit}</span></div><div className="sc-bar">{g.rows.map(r => <i key={r[1]} style={{ background: r[0], flex: 1 }}/>)}</div><ul>{g.rows.map(r => <li key={r[1]}><i style={{ background: r[0] }}/><span>{r[1]}</span><code>{r[2]}</code></li>)}</ul></div>)}
@@ -94,7 +96,7 @@ export function NumbersGuide({ ids = ['ndvi', 'ndmi'] }: { ids?: string[] }) {
     
     <div className="sc-glossary" style={{ marginTop: 16, borderTop: '1px solid #e2e8f0', paddingTop: 14 }}>
       <h4 style={{ fontSize: 12, fontWeight: 700, color: '#0f172a', marginBottom: 8 }}>
-        Scientific Terminology &amp; Physical Formulas at a Glance
+        {t('scale.glossaryHeading', 'Scientific Terminology & Physical Formulas at a Glance')}
       </h4>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: 10 }}>
         {SCIENTIFIC_TERMS.map(t => (
@@ -119,7 +121,7 @@ export function NumbersGuide({ ids = ['ndvi', 'ndmi'] }: { ids?: string[] }) {
     </div>
 
     <div className="sc-data-disclosures" style={{ marginTop: 14, padding: '10px 12px', background: '#f1f5f9', borderRadius: 8, border: '1px solid #cbd5e1', fontSize: 10.5, color: '#475569', lineHeight: 1.5 }}>
-      <strong style={{ color: '#0f172a', display: 'block', marginBottom: 4 }}>Data Source &amp; Measurement Provenance:</strong>
+      <strong style={{ color: '#0f172a', display: 'block', marginBottom: 4 }}>{t('scale.provenanceHeading', 'Data Source & Measurement Provenance:')}</strong>
       <ul style={{ margin: 0, paddingLeft: 18 }}>
         <li><b>Satellite Imagery:</b> European Space Agency (ESA) Sentinel-2 L2A Bottom-Of-Atmosphere (BOA) surface reflectance (10 m visible/NIR, 20 m red-edge/SWIR), served via Microsoft Planetary Computer STAC / COG &amp; Google Earth Engine. Cloud/shadow masking applied via Scene Classification Layer (SCL).</li>
         <li><b>Elevation &amp; Terrain:</b> Copernicus DEM GLO-30 (30-metre global digital surface model), distributed by the European Space Agency and USGS.</li>

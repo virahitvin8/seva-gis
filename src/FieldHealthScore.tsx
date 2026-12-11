@@ -26,6 +26,7 @@ export default function FieldHealthScore({ farm }: Props) {
   const aoi = humanizeAoiCondition({
     areaHa: farm.area,
     analysis: farm.analysis,
+    t,
   })
   const currentNdvi = farm.analysis?.ndvi?.mean
   const currentNdmi = farm.analysis?.ndmi?.mean
@@ -104,7 +105,7 @@ export default function FieldHealthScore({ farm }: Props) {
                   cursor: 'pointer',
                 }}
               >
-                <Info size={12} /> Reference
+                <Info size={12} /> {t('aoi.refBtn', 'Reference')}
               </button>
             </div>
             <h3 style={{ margin: '2px 0 4px', fontSize: 17, fontWeight: 800, color: palette.text }}>
@@ -112,8 +113,8 @@ export default function FieldHealthScore({ farm }: Props) {
             </h3>
             <span style={{ fontSize: 12.5, color: '#334155' }}>
               NDVI: <strong>{typeof currentNdvi === 'number' ? f(currentNdvi, 2) : '—'}</strong>
-              {typeof currentNdmi === 'number' ? ` · Moisture (NDMI): ${f(currentNdmi, 2)}` : ''}
-              {` · Captured ${captureDate}`}
+              {typeof currentNdmi === 'number' ? ` · NDMI: ${f(currentNdmi, 2)}` : ''}
+              {` · ${t('aoi.capturedLabel', 'Captured')} ${captureDate}`}
             </span>
           </div>
         </div>

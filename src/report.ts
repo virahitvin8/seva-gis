@@ -19,22 +19,18 @@ export type ReportOpts = {
 }
 
 export const MAP_CHOICES: { id: string; name: string; note: string; group: string }[] = [
-  { id: 'fresh', name: 'Study Area Location & Boundary (Fig 3.1)', note: 'Sentinel-2 / Esri World Imagery with geodetic neatline', group: 'Satellite' },
+  { id: 'fresh', name: 'Study Area Location & Boundary (Fig 3.1)', note: 'True-colour Sentinel-2 / Esri Imagery with centroid & geodetic neatline', group: 'Satellite' },
+  { id: 'terrain', name: 'Hypsometric Elevation & Contours (Fig 3.2)', note: 'Copernicus DEM GLO-30 covering full AOI boundary', group: 'Topography' },
+  { id: 'lulc', name: 'Land Use / Land Cover (Fig 3.3)', note: 'In-browser Sentinel-2 L2A 10m classification matrix', group: 'Land Cover' },
+  { id: 'soil', name: 'Soil Texture & Horizon Profile (Fig 3.4)', note: 'ISRIC SoilGrids 250m multi-depth physical & chemical chart', group: 'Soil & Weather' },
+  { id: 'stations', name: 'Meteorological & Water Balance Profile (Fig 3.5)', note: 'Open-Meteo past, live & 7-day projected rain, temp & ET₀', group: 'Soil & Weather' },
   { id: 'ndvi', name: 'Canopy Health (NDVI) Zonation (Fig 4.1)', note: 'Sentinel-2 L2A BOA Surface Reflectance crop vigor map', group: 'Vegetation' },
-  { id: 'ndmi', name: 'Leaf Moisture & Hydration (NDMI) (Fig 4.2)', note: 'Canopy water stress and hydration zonation', group: 'Vegetation' },
-  { id: 'terrain', name: 'Hypsometric Elevation & Contours (Fig 3.2)', note: 'Copernicus DEM GLO-30 with configurable contour interval', group: 'Topography' },
-  { id: 'lulc', name: 'Land Use / Land Cover (Fig 3.3)', note: 'In-browser Sentinel-2 L2A threshold classification', group: 'Land Cover' },
-  { id: 'soil', name: 'Soil Context Map (Fig 3.4)', note: 'Base-map context; no spatial soil raster is bundled', group: 'Soil & Weather' },
-  { id: 'stations', name: 'Meteorological Context (Fig 3.5)', note: 'Open-Meteo gridded weather for the farm location', group: 'Soil & Weather' },
-  { id: 'discharge', name: 'Ground Discharge & Stream Network (Fig 3.6)', note: 'Shown only with an attached gauge-record dataset', group: 'Hydrology' },
-  { id: 'water_balance', name: 'Landuse Water Summary & Hydrology (Fig 4.1 & 4.2)', note: 'Shown only when a calibrated model run is attached', group: 'Hydrology' },
-  { id: 'calibration', name: 'SWAT Streamflow Calibration (Fig 4.3)', note: 'Shown only when a calibration run is recorded', group: 'Hydrology' },
-  { id: 'sensitivity', name: 'Global Parameter Sensitivity (Fig 4.7)', note: 'Parameter list with literature ranges until a calibration run exists', group: 'Hydrology' },
+  { id: 'ndmi', name: 'Leaf Moisture & Hydration (NDMI) (Fig 4.2)', note: 'Canopy water stress and hydration zonation (BRN-BLU)', group: 'Vegetation' },
+  { id: 'slope', name: 'Topographic Slope Analytical Zonation (Fig 4.3)', note: 'Gradient steepness (° and % rise) from 30m DEM', group: 'Topography' },
   { id: 'ndwi', name: 'Surface Water & Wetland (NDWI)', note: 'Open water bodies and saturated depressions', group: 'Water' },
   { id: 'evi', name: 'Dense Canopy Coverage (EVI)', note: 'Enhanced vegetation index mitigating aerosol distortion', group: 'Vegetation' },
-  { id: 'ndre', name: 'Nitrogen Red Edge Stress (NDRE)', note: 'Red edge early nitrogen deficiency detection', group: 'Vegetation' },
+  { id: 'ndre', name: 'Nitrogen Red Edge Stress (NDRE)', note: 'Red edge canopy chlorophyll differentiation', group: 'Vegetation' },
   { id: 'bsi', name: 'Bare Soil Index (BSI)', note: 'Fallow land, exposed soil and tillage contrast', group: 'Soil' },
-  { id: 'slope', name: 'Topographic Slope Zonation', note: 'Gradient steepness model derived from 30m DEM', group: 'Topography' },
   { id: 'twi', name: 'Topographic Wetness Index (TWI)', note: 'Spatial flow convergence and soil saturation index', group: 'Hydrology' },
 ]
 
@@ -48,7 +44,7 @@ export const BAND_SYMBOLOGY_CHOICES: { id: string; name: string; note: string; b
 ]
 
 export const DEFAULT_OPTS: ReportOpts = {
-  maps: ['fresh', 'terrain', 'lulc', 'soil', 'stations', 'discharge', 'water_balance', 'calibration', 'sensitivity', 'ndvi', 'ndmi'],
+  maps: ['fresh', 'terrain', 'lulc', 'soil', 'stations', 'ndvi', 'ndmi', 'slope'],
   cart: { title: true, north: true, scale: true, legend: true, coords: true },
   contour: 5,
   lang: 'en',

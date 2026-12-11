@@ -9,7 +9,117 @@ import net from 'node:net';
 import tls from 'node:tls';
 import fs from 'node:fs';
 import path from 'node:path';
+import os from 'node:os';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
+
+const execFileAsync = promisify(execFile);
+
+function findChromeBinary() {
+  const candidates = [
+    process.env.CHROME_PATH,
+    '/usr/bin/google-chrome',
+    '/usr/bin/chromium',
+    '/usr/bin/chromium-browser',
+  ].filter(Boolean);
+  for (const p of candidates) {
+    try {
+      if (fs.existsSync(p)) return p;
+    } catch {
+      // ignore
+    }
+  }
+  return null;
+}
+
+/**
+ * Minimal pure-JS PDF 1.4 fallback when headless Chrome is unavailable.
+ * Guarantees every .pdf attachment starts with %PDF-1.4 and opens cleanly.
+ */
+export function buildMinimalPdfBuffer(title, lines = []) {
+  const esc = (s) => String(s || '').replace(/[^\x20-\x7E]/g, ' ').replace(/([\\()])/g, '\\$1');
+  const safeLines = [title, ...lines].slice(0, 42).map((l) => esc(l).slice(0, 92));
+  let y = 760;
+  const textOps = ['BT', '/F1 13 Tf', `50 ${y} Td`, `(${safeLines[0] || 'SEVA.GIS Report'}) Tj`, '/F1 10 Tf'];
+  for (let i = 1; i < safeLines.length; i++) {
+    y -= 16;
+    textOps.push(`0 -16 Td`, `(${safeLines[i]}) Tj`);
+  }
+  textOps.push('ET');
+  const stream = textOps.join('\n');
+
+  const objs = [
+    '1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n',
+    '2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj\n',
+    '3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >> endobj\n',
+    `4 0 obj << /Length ${Buffer.byteLength(stream, 'utf8')} >> stream\n${stream}\nendstream\nendobj\n`,
+    '5 0 obj << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> endobj\n',
+  ];
+
+  let body = '%PDF-1.4\n';
+  const offsets = [0];
+  for (const obj of objs) {
+    offsets.push(Buffer.byteLength(body, 'utf8'));
+    body += obj;
+  }
+  const xrefPos = Buffer.byteLength(body, 'utf8');
+  let xref = `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n`;
+  for (let i = 1; i < offsets.length; i++) {
+    xref += `${String(offsets[i]).padStart(10, '0')} 00000 n \n`;
+  }
+  const trailer = `trailer << /Size ${objs.length + 1} /Root 1 0 R >>\nstartxref\n${xrefPos}\n%%EOF\n`;
+  return Buffer.from(body + xref + trailer, 'utf8');
+}
+
+/**
+ * Compile an HTML report into a genuine binary PDF buffer via headless Chrome,
+ * falling back to buildMinimalPdfBuffer if Chrome is not present.
+ */
+export async function renderHtmlToPdfBuffer(htmlContent, fallbackTitle = 'SEVA.GIS Spatial Report') {
+  const chrome = findChromeBinary();
+  if (chrome) {
+    const stamp = `${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+    const tmpHtml = path.join(os.tmpdir(), `seva_report_${stamp}.html`);
+    const tmpPdf = path.join(os.tmpdir(), `seva_report_${stamp}.pdf`);
+    try {
+      fs.writeFileSync(tmpHtml, String(htmlContent || ''), 'utf8');
+      await execFileAsync(
+        chrome,
+        [
+          '--headless=new',
+          '--disable-gpu',
+          '--no-sandbox',
+          '--disable-dev-shm-usage',
+          `--print-to-pdf=${tmpPdf}`,
+          '--print-to-pdf-no-header',
+          `file://${tmpHtml}`,
+        ],
+        { timeout: 30000 }
+      );
+      if (fs.existsSync(tmpPdf)) {
+        const pdfBuf = fs.readFileSync(tmpPdf);
+        if (pdfBuf.length > 100 && pdfBuf.subarray(0, 4).toString('ascii') === '%PDF') {
+          return pdfBuf;
+        }
+      }
+    } catch (err) {
+      console.warn('[DirectMail] Headless Chrome PDF compile fallback:', err?.message || err);
+    } finally {
+      try { if (fs.existsSync(tmpHtml)) fs.unlinkSync(tmpHtml); } catch {}
+      try { if (fs.existsSync(tmpPdf)) fs.unlinkSync(tmpPdf); } catch {}
+    }
+  }
+
+  const plainText = String(htmlContent || '')
+    .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+    .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+    .replace(/<[^>]+>/g, '\n')
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+  return buildMinimalPdfBuffer(fallbackTitle, plainText);
+}
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -211,7 +321,7 @@ export async function sendViaMailWorker({ workerUrl, apiKey, from, to, subject, 
 /**
  * Low-level SMTP client using Node net and tls (compatible with docker-mailserver, Mailcow, Stalwart SMTP, Eigen, Gmail)
  */
-function sendViaNativeSmtp({ host, port, user, pass, secure, allowSelfSigned, from, to, subject, html, text, filename, fileContentBase64 }) {
+function sendViaNativeSmtp({ host, port, user, pass, secure, allowSelfSigned, from, to, subject, html, text, filename, fileContentBase64, attachments }) {
   return new Promise((resolve, reject) => {
     const isDirectTls = secure || port === 465;
     const verifyTls = allowSelfSigned === true || isPrivateOrLocalHostname(host) ? false : true;
@@ -336,7 +446,20 @@ function sendViaNativeSmtp({ host, port, user, pass, secure, allowSelfSigned, fr
 
           case 9: // Received 354 Start mail input
             step = 10;
-            // Build full RFC 2822 message
+            // Build full RFC 2822 message (supports multiple attachments)
+            const extraAttachments = Array.isArray(attachments) && attachments.length > 0
+              ? attachments
+              : (filename && fileContentBase64 ? [{ filename, contentBase64: fileContentBase64, contentType: filename.endsWith('.pdf') ? 'application/pdf' : 'application/octet-stream' }] : []);
+            const attachmentParts = extraAttachments.map((att) => [
+              `--${boundary}`,
+              `Content-Type: ${att.contentType || (String(att.filename).endsWith('.pdf') ? 'application/pdf' : 'application/octet-stream')}; name="${att.filename}"`,
+              `Content-Disposition: attachment; filename="${att.filename}"`,
+              `Content-Transfer-Encoding: base64`,
+              ``,
+              wrapBase64Lines(att.contentBase64 || att.content || ''),
+              ``,
+            ].join('\r\n'));
+
             const rawMessage = [
               `From: ${from}`,
               `To: ${to}`,
@@ -351,15 +474,7 @@ function sendViaNativeSmtp({ host, port, user, pass, secure, allowSelfSigned, fr
               ``,
               html,
               ``,
-              filename && fileContentBase64 ? [
-                `--${boundary}`,
-                `Content-Type: application/octet-stream; name="${filename}"`,
-                `Content-Disposition: attachment; filename="${filename}"`,
-                `Content-Transfer-Encoding: base64`,
-                ``,
-                wrapBase64Lines(fileContentBase64),
-                ``,
-              ].join('\r\n') : '',
+              ...attachmentParts,
               `--${boundary}--`,
               `.`
             ].join('\r\n');
@@ -467,8 +582,49 @@ export async function dispatchReportEmail(payload) {
 </html>
   `.trim();
 
-  // Prepare base64 attachment
-  const fileContentBase64 = payload.attachmentBase64 || Buffer.from(htmlBody, 'utf8').toString('base64');
+  // Prepare base64 attachments (one real PDF/file per selected language if payload.reports is supplied)
+  const attachments = [];
+  if (Array.isArray(payload.reports) && payload.reports.length > 0) {
+    for (const rep of payload.reports) {
+      const repLang = String(rep.lang || 'en').toUpperCase();
+      const repFmt = String(rep.format || format || 'pdf').toLowerCase();
+      const repName = rep.filename || `${farmName.replace(/[^a-zA-Z0-9_-]/g, '_')}_SEVA_GIS_${repLang}.${repFmt}`;
+      const repHtml = rep.htmlContent || htmlBody;
+      let contentBase64 = rep.attachmentBase64 || '';
+      if (!contentBase64) {
+        if (repFmt === 'pdf' || repName.toLowerCase().endsWith('.pdf')) {
+          const pdfBuf = await renderHtmlToPdfBuffer(repHtml, `SEVA.GIS Report (${repLang}) - ${farmName}`);
+          contentBase64 = pdfBuf.toString('base64');
+        } else {
+          contentBase64 = Buffer.from(repHtml, 'utf8').toString('base64');
+        }
+      }
+      attachments.push({
+        filename: repName,
+        contentBase64,
+        contentType: repName.toLowerCase().endsWith('.pdf') ? 'application/pdf' : 'application/octet-stream',
+      });
+    }
+  } else {
+    let singleBase64 = payload.attachmentBase64 || '';
+    if (!singleBase64) {
+      if (format === 'pdf' || filename.toLowerCase().endsWith('.pdf')) {
+        const pdfBuf = await renderHtmlToPdfBuffer(htmlBody, `SEVA.GIS Report - ${farmName}`);
+        singleBase64 = pdfBuf.toString('base64');
+      } else {
+        singleBase64 = Buffer.from(htmlBody, 'utf8').toString('base64');
+      }
+    }
+    attachments.push({
+      filename,
+      contentBase64: singleBase64,
+      contentType: filename.toLowerCase().endsWith('.pdf') ? 'application/pdf' : 'application/octet-stream',
+    });
+  }
+  const fileContentBase64 = attachments[0]?.contentBase64 || '';
+  const emailSummaryHtml = payload.reports && payload.reports.length > 0
+    ? `<!DOCTYPE html><html><body style="font-family:sans-serif;padding:20px;color:#0f172a;"><h2 style="color:#065f46;margin-top:0;">SEVA·GIS Cartographic Report — ${farmName}</h2><p>Attached are <b>${attachments.length}</b> requested report file(s): ${attachments.map(a => a.filename).join(', ')}.</p><p>Mean NDVI: <b>${ndvi}</b> · Mean NDMI: <b>${ndmi}</b> · Area: <b>${area}</b></p><p style="font-size:12px;color:#64748b;">Generated by SEVA·GIS (https://sevagis.dpdns.org)</p></body></html>`
+    : htmlBody;
 
   // 1. Check JMAP (Stalwart Mail Server RFC 8620), Worker (Mailflare / Eigen), then SMTP (Docker-Mailserver, Mailcow, Eigen, Gmail)
   const smtpConfig = payload.smtpConfig || {};
@@ -516,10 +672,11 @@ export async function dispatchReportEmail(payload) {
         from: smtpFrom,
         to: email,
         subject,
-        html: htmlBody,
-        text: `SEVA.GIS Report: ${farmName}. Mean NDVI: ${ndvi}, NDMI: ${ndmi}. Attached: ${filename}`,
-        filename,
+        html: emailSummaryHtml,
+        text: `SEVA.GIS Report: ${farmName}. Mean NDVI: ${ndvi}, NDMI: ${ndmi}. Attached: ${attachments.map(a => a.filename).join(', ')}`,
+        filename: attachments[0]?.filename || filename,
         fileContentBase64,
+        attachments,
         backendLabel: mailServer.backend || 'mailflare-worker',
       });
     } catch (workerErr) {
@@ -542,10 +699,11 @@ export async function dispatchReportEmail(payload) {
         from: smtpFrom,
         to: email,
         subject,
-        html: htmlBody,
-        text: `SEVA.GIS Report: ${farmName}. Mean NDVI: ${ndvi}, NDMI: ${ndmi}. Attached: ${filename}`,
-        filename,
+        html: emailSummaryHtml,
+        text: `SEVA.GIS Report: ${farmName}. Mean NDVI: ${ndvi}, NDMI: ${ndmi}. Attached: ${attachments.map(a => a.filename).join(', ')}`,
+        filename: attachments[0]?.filename || filename,
         fileContentBase64,
+        attachments,
       });
     } catch (smtpErr) {
       lastTransportError = smtpErr.message;
@@ -567,11 +725,11 @@ export async function dispatchReportEmail(payload) {
           from: process.env.RESEND_FROM || 'SEVA·GIS <reports@sevagis.dpdns.org>',
           to: [email],
           subject,
-          html: htmlBody,
-          attachments: [{
-            filename,
-            content: fileContentBase64,
-          }],
+          html: emailSummaryHtml,
+          attachments: attachments.map(a => ({
+            filename: a.filename,
+            content: a.contentBase64,
+          })),
         }),
       });
       if (resendRes.ok) {

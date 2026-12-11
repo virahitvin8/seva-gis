@@ -13,7 +13,7 @@ const walkerIcon = L.divIcon({
 })
 const emptyCorners = () => Array.from({ length: 4 }, () => ({ lat: '', lon: '' }))
 
-export default function AddFarm({ onAdd, onError, onOpenRemoteScout }: { onAdd: (farm: NewFarm) => void; onError: (message: string) => void; onOpenRemoteScout?: () => void }) {
+export default function AddFarm({ onAdd, onError, onOpenRemoteScout, initialCenter }: { onAdd: (farm: NewFarm) => void; onError: (message: string) => void; onOpenRemoteScout?: () => void; initialCenter?: { lat: number; lon: number } | null }) {
   const [tab, setTab] = useState<Tab>('draw')
   const [drawShape, setDrawShape] = useState<'polygon' | 'circle' | 'square'>('polygon')
   const [shapeRadius, setShapeRadius] = useState<number>(200)
@@ -56,7 +56,9 @@ export default function AddFarm({ onAdd, onError, onOpenRemoteScout }: { onAdd: 
 
   useEffect(() => {
     if (!box.current) return
-    const instance = L.map(box.current, { zoomControl: true }).setView([20.5, 79], 4)
+    const startCenter: [number, number] = initialCenter ? [initialCenter.lat, initialCenter.lon] : [20.5, 79]
+    const startZoom = initialCenter ? 16 : 4
+    const instance = L.map(box.current, { zoomControl: true }).setView(startCenter, startZoom)
     L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom: 20, maxNativeZoom: 18, attribution: 'Imagery © Esri' }).addTo(instance)
     layer.current = L.layerGroup().addTo(instance)
     instance.on('click', (event: L.LeafletMouseEvent) => {

@@ -190,9 +190,9 @@ export default function CropJournal({ farms, selected, onSelect, onRefresh, load
         </div>
         <div className="cj-card" style={{ padding: '36px 20px', textAlign: 'center', background: 'rgba(255,255,255,0.02)', borderRadius: 12, border: '1px dashed rgba(255,255,255,0.15)' }}>
           <Sprout size={36} style={{ color: '#10b981', margin: '0 auto 12px', display: 'block' }} />
-          <h3 style={{ margin: '0 0 8px', fontSize: 16, color: '#f8fafc' }}>Awaiting Field Boundary Delineation</h3>
+          <h3 style={{ margin: '0 0 8px', fontSize: 16, color: '#f8fafc' }}>{t('journal.emptyTitle', 'Awaiting Field Boundary Delineation')}</h3>
           <p style={{ color: '#94a3b8', fontSize: 13, maxWidth: 520, margin: '0 auto' }}>
-            Delineate a field polygon or import a boundary (GeoJSON / KML) to query historical Sentinel-2 MSI surface reflectance observations across the last 180 days.
+            {t('journal.emptyBody', 'Delineate a field polygon or import a boundary (GeoJSON / KML) to query historical Sentinel-2 MSI surface reflectance observations across the last 180 days.')}
           </p>
         </div>
       </section>
@@ -223,24 +223,24 @@ export default function CropJournal({ farms, selected, onSelect, onRefresh, load
         {state === 'loading' ? <div className="cj-empty"><LogoLoader size={80} text="Loading satellite history…"/></div> : state === 'error' ? <div className="cj-empty"><LogoLoader state="error" size={80} text="Could not load satellite history. Check your internet and press Refresh."/></div> : <Growth rows={rows}/>}
         <SourceNote of={['s2']}/>
         <p className="cj-legend"><i className="ln"/> Area average {hasBand && <><i className="bd"/> Lowest to highest 10% canopy vigor </>}<i className="dt"/> Sentinel-2 pass</p>
-        <div className="cj-story"><b>Area of interest telemetry analysis</b><p>{story}</p></div>
+        <div className="cj-story"><b>{t('journal.storyTitle', 'Area of interest telemetry analysis')}</b><p>{story}</p></div>
       </div>
-      <div className="cj-side">{cards.map(({ i: Icon, t: cardTitle, v, s, c, w, why }) => <div className="cj-card cj-stat" key={cardTitle}><span className="cj-ico" style={{ background: c + '22', color: c }}><Icon size={18}/></span><div><small>{cardTitle}</small><strong>{v}</strong><em>{s}</em><div className="cj-meter"><i style={{ width: `${w * 100}%`, background: c }}/></div><p><b>Scientific reasoning:</b> {why}</p></div></div>)}</div>
+      <div className="cj-side">{cards.map(({ i: Icon, t: cardTitle, v, s, c, w, why }) => <div className="cj-card cj-stat" key={cardTitle}><span className="cj-ico" style={{ background: c + '22', color: c }}><Icon size={18}/></span><div><small>{cardTitle}</small><strong>{v}</strong><em>{s}</em><div className="cj-meter"><i style={{ width: `${w * 100}%`, background: c }}/></div><p><b>{t('insight.scientific', 'Scientific reasoning:')}</b> {why}</p></div></div>)}</div>
     </div>
     <div className="cj-card">
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8, marginBottom: 8 }}>
-        <h3 style={{ margin: 0 }}><Satellite size={15}/> Recent satellite passes <small>newest first; Sentinel-2 Level-2A surface reflectance</small></h3>
+        <h3 style={{ margin: 0 }}><Satellite size={15}/> {t('journal.recentPasses', 'Recent satellite passes')} <small>{t('journal.recentPassesSub', 'newest first; Sentinel-2 Level-2A surface reflectance')}</small></h3>
         <div style={{ display: 'inline-flex', alignItems: 'center', gap: 10, fontSize: 11, color: '#4a5f52', background: '#f4f8f3', padding: '4px 10px', borderRadius: 6, border: '1px solid #d5e6d6' }}>
-          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}><i style={{ width: 9, height: 9, borderRadius: '50%', background: '#2f8f46', display: 'inline-block' }}/><b>Green:</b> NDVI ≥ 0.50 (Vigorous canopy)</span>
-          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}><i style={{ width: 9, height: 9, borderRadius: '50%', background: '#d99a1b', display: 'inline-block' }}/><b>Yellow:</b> 0.30–0.50 (Moderate cover)</span>
-          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}><i style={{ width: 9, height: 9, borderRadius: '50%', background: '#d0453a', display: 'inline-block' }}/><b>Red:</b> &lt; 0.30 (Sparse / stressed / bare)</span>
-          <span style={{ color: '#64748b' }}>☁ Cloud obscuration %</span>
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}><i style={{ width: 9, height: 9, borderRadius: '50%', background: '#2f8f46', display: 'inline-block' }}/><b>{t('journal.greenZone', 'Green:')}</b> NDVI ≥ 0.50</span>
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}><i style={{ width: 9, height: 9, borderRadius: '50%', background: '#d99a1b', display: 'inline-block' }}/><b>{t('journal.amberZone', 'Amber:')}</b> 0.30–0.50</span>
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}><i style={{ width: 9, height: 9, borderRadius: '50%', background: '#d0453a', display: 'inline-block' }}/><b>{t('journal.redZone', 'Red:')}</b> &lt; 0.30</span>
+          <span style={{ color: '#64748b' }}>☁ Cloud %</span>
         </div>
       </div>
-      <div className="cj-visits">{rows.length ? [...rows].reverse().slice(0, 10).map(c => <div key={c.scene.id} style={{ borderColor: tone(c.ndvi.mean) }}><span style={{ background: tone(c.ndvi.mean) }}/><b>{c.ndvi.mean.toFixed(2)}</b><small>{day(c.scene.datetime)}</small><small>☁ {c.scene.cloud.toFixed(0)}%</small></div>) : <p className="cj-dim">No passes to show for this period.</p>}</div>
+      <div className="cj-visits">{rows.length ? [...rows].reverse().slice(0, 10).map(c => <div key={c.scene.id} style={{ borderColor: tone(c.ndvi.mean) }}><span style={{ background: tone(c.ndvi.mean) }}/><b>{c.ndvi.mean.toFixed(2)}</b><small>{day(c.scene.datetime)}</small><small>☁ {c.scene.cloud.toFixed(0)}%</small></div>) : <p className="cj-dim">{t('journal.noPasses', 'No passes to show for this period.')}</p>}</div>
       <SourceNote of={['s2']}/>
     </div>
-    <div className="cj-card"><h3>All study areas side by side <small>latest vegetation health score, 0 to 1</small></h3>
+    <div className="cj-card"><h3>{t('journal.compareAll', 'All study areas side by side')} <small>{t('journal.compareAllSub', 'latest vegetation health score, 0 to 1')}</small></h3>
       <div className="cj-cmp">{farms.map(f => { const r = all(f.id), v = r[r.length - 1]?.ndvi.mean ?? f.analysis?.ndvi.mean; return <button key={f.id} className={f.id === farm.id ? 'on' : ''} onClick={() => onSelect(f.id)}><span>{f.name}</span><div><i style={{ width: `${Math.max(0, Math.min(1, (v ?? 0) / 0.9)) * 100}%`, background: v === undefined ? '#cfd8cf' : tone(v) }}/><u style={{ left: `${(0.3 / 0.9) * 100}%` }}/><u style={{ left: `${(0.5 / 0.9) * 100}%` }}/></div><b>{v?.toFixed(2) ?? '—'}</b></button> })}</div>
       <SourceNote of={['s2']}/>
       <p className="cj-dim">Guide lines mark NDVI 0.30 (transitional/sparse cover) and 0.50 (dense vegetative canopy). Data: Sentinel-2 BOA surface reflectance via Microsoft Planetary Computer, Open-Meteo. Suitable for remote study and geospatial research analysis.</p></div>

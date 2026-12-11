@@ -1,14 +1,12 @@
 import LogoLoader from './LogoLoader'
 import SourceNote, { type SourceKey } from './SourceNote'
 import { Component, type ErrorInfo, type ReactNode, useEffect, useMemo, useState } from 'react'
-import { Bug, CalendarRange, Film, GitCompareArrows, Layers3, RefreshCw, Sparkles, Sprout, Gem } from 'lucide-react'
+import { Bug, CalendarRange, Film, GitCompareArrows, Layers3, RefreshCw, Sparkles, Sprout } from 'lucide-react'
+import { useI18n } from './lib/i18n'
 import { fetchSoil, fetchWeather } from './lib/agro'
 import { RISK_BANDS, changeAnalysis, hotspots, landCover, loadHistory, managementZones, pestRisks, phenology, riskBand, sceneNdvi, type ClassRow, type MapResult } from './lib/gee'
 import { MONTHS, PLAN_CROPS, SUIT_BANDS, fetchClimate, rotationAdvice, suitBand, suitability } from './lib/plan'
 import { farmRing, loadScene, type FarmData, type Scene } from './lib/seva'
-import { areaHa as ringAreaHa, perimeterM } from './lib/geo'
-import { generateRealMineralClusters } from './services/geeSpectralEngine'
-import type { AOIFeature } from './types/seva'
 import { ScaleBox } from './Scale'
 import Studio from './Studio'
 import Timelapse from './Timelapse'
@@ -39,15 +37,14 @@ class StudioErrorBoundary extends Component<{ children: ReactNode; farmName: str
 }
 
 type Props = { farm: FarmData & { id: string; name: string; crop?: string } }
-type Tab = 'map' | 'minerals' | 'plan' | 'change' | 'film' | 'pest' | 'ai'
-const TABS: [Tab, string, typeof Layers3][] = [
-  ['map', 'Crop & vegetation map', Layers3],
-  ['minerals', 'Minerals & Lithology', Gem],
-  ['plan', 'Suitability & planning', CalendarRange],
-  ['change', 'Monitoring & change', GitCompareArrows],
-  ['film', 'Time-lapse', Film],
-  ['pest', 'Pest & disease', Bug],
-  ['ai', 'GeoAI studio', Sparkles]
+type Tab = 'map' | 'plan' | 'change' | 'film' | 'pest' | 'ai'
+const TABS: [Tab, string, string, typeof Layers3][] = [
+  ['map', 'lab.tabMap', 'Crop & vegetation map', Layers3],
+  ['plan', 'lab.tabPlan', 'Suitability & planning', CalendarRange],
+  ['change', 'lab.tabChange', 'Monitoring & change', GitCompareArrows],
+  ['film', 'lab.tabFilm', 'Time-lapse', Film],
+  ['pest', 'lab.tabPest', 'Pest & disease', Bug],
+  ['ai', 'lab.tabAi', 'GeoAI studio', Sparkles]
 ]
 const f = (v: number, d = 1) => (Number.isFinite(v) ? v.toFixed(d) : '—')
 
@@ -430,345 +427,15 @@ function PestTab({ farm, scene }: { farm: Props['farm']; scene?: Scene }) {
   </>
 }
 
-function MineralsTab({ farm, scene }: { farm: Props['farm']; scene?: Scene }) {
-  const key = `${farm.id}:${scene?.id}:${farm.polygon?.length}:${farm.area}`
-  const grid = useAsync(key, () => loadScene(scene!, farm), !!scene)
-  const [selectedMineral, setSelectedMineral] = useState<string>('ioi')
-  const [pointsNotice, setPointsNotice] = useState<string | null>(null)
-
-  // Calculate mineral statistics across the valid AOI pixels
-  const mineralStats = useMemo(() => {
-    if (!grid.data) return null
-    const g = grid.data
-    let fmiSum = 0, ioiSum = 0, claySum = 0, calciteSum = 0, silicaSum = 0
-    let fmiHigh = 0, ioiHigh = 0, clayHigh = 0, calciteHigh = 0, silicaHigh = 0
-    let count = 0
-
-    for (let i = 0; i < g.w * g.h; i++) {
-      if (!g.inside[i] || !g.ok[i]) continue
-      const b02 = g.b.B02?.[i] ?? 0
-      const b03 = g.b.B03?.[i] ?? 0
-      const b04 = g.b.B04?.[i] ?? 0
-      const b08 = g.b.B08?.[i] ?? 0
-      const b11 = g.b.B11?.[i] ?? 0
-      const b12 = g.b.B12?.[i] ?? 0
-
-      const fmi = b08 > 0 ? b12 / b08 : 0
-      const ioi = b02 > 0 ? b04 / b02 : 0
-      const clay = b12 > 0 ? b11 / b12 : 0
-      const calcite = b12 > 0 ? (b11 + b03) / b12 : 0
-      const silica = b04 > 0 ? b11 / b04 : 0
-
-      fmiSum += fmi; if (fmi > 1.1) fmiHigh++
-      ioiSum += ioi; if (ioi > 1.3) ioiHigh++
-      claySum += clay; if (clay > 1.25) clayHigh++
-      calciteSum += calcite; if (calcite > 1.6) calciteHigh++
-      silicaSum += silica; if (silica > 1.1) silicaHigh++
-      count++
-    }
-
-    if (count === 0) return null
-    const area = farm.area || 10
-    return {
-      fmi: { mean: fmiSum / count, pctHigh: (fmiHigh / count) * 100, ha: ((fmiHigh / count) * area) },
-      ioi: { mean: ioiSum / count, pctHigh: (ioiHigh / count) * 100, ha: ((ioiHigh / count) * area) },
-      clay: { mean: claySum / count, pctHigh: (clayHigh / count) * 100, ha: ((clayHigh / count) * area) },
-      calcite: { mean: calciteSum / count, pctHigh: (calciteHigh / count) * 100, ha: ((calciteHigh / count) * area) },
-      silica: { mean: silicaSum / count, pctHigh: (silicaHigh / count) * 100, ha: ((silicaHigh / count) * area) },
-    }
-  }, [grid.data, farm.area])
-
-  const MINERAL_DETAILS: Record<string, {
-    title: string
-    chemicalFormula: string
-    spectralRatio: string
-    sensors: string
-    justification: string
-    geologicalResource: string
-    agronomicImpact: string
-    color: string
-    layerId: string
-  }> = {
-    ioi: {
-      title: 'Iron Oxides & Hydroxides (Hematite, Goethite, Limonite)',
-      chemicalFormula: 'Fe₂O₃ · FeO(OH)',
-      spectralRatio: 'B04 (Red 665nm) / B02 (Blue 490nm)',
-      sensors: 'Sentinel-2 L2A MSI (10m Native Multi-Spectral Reflectance)',
-      justification: 'High absorption in Blue (490 nm) due to Fe³⁺ charge-transfer transitions combined with high reflectance in Red (665 nm) creates steep slope ratio (>1.2) specifically diagnostic of ferrihydrite and hematite weathering.',
-      geologicalResource: 'Derived from Copernicus Sentinel-2 Top-of-Canopy BOA surface reflectance calibrated against USGS Spectral Library v7.',
-      agronomicImpact: 'Elevated iron oxide concentrations indicate intensely weathered oxisols or lateritic soils with high phosphorus-fixing capacity (fixation of soluble phosphates into insoluble iron phosphates). Supplemental zinc and organic matter amendment recommended.',
-      color: '#e65100',
-      layerId: 'ioi'
-    },
-    fmi: {
-      title: 'Ferrous Silicate Minerals (Olivine, Pyroxene, Amphibole)',
-      chemicalFormula: '(Mg,Fe)₂SiO₄ · Fe-Silicates',
-      spectralRatio: 'B12 (SWIR2 2190nm) / B08 (NIR 842nm)',
-      sensors: 'Sentinel-2 L2A Bands 8 & 12 (10m & 20m resampled)',
-      justification: 'Broad absorption trough centered near 1.0 µm from Fe²⁺ crystal field transitions produces elevated SWIR2/NIR ratio values (>1.1) over unweathered mafic parent rocks and basaltic black cotton soils (Vertisols).',
-      geologicalResource: 'USGS Digital Spectral Library Splib07b benchmarked with Copernicus Sentinel-2 BOA Level-2A data.',
-      agronomicImpact: 'Associated with fertile Deccan trap basalt parent materials; typically provides high intrinsic magnesium and calcium reserves, high cation exchange capacity (CEC), and high swelling-shrinking clay dynamics.',
-      color: '#d84315',
-      layerId: 'fmi'
-    },
-    clay: {
-      title: 'Clay & Hydroxyl Alteration (Kaolinite, Illite, Smectite)',
-      chemicalFormula: 'Al₂Si₂O₅(OH)₄ · Al-OH Minerals',
-      spectralRatio: 'B11 (SWIR1 1610nm) / B12 (SWIR2 2190nm)',
-      sensors: 'Sentinel-2 SWIR Bands 11 & 12 (20m Native BOA)',
-      justification: 'Fundamental Al-OH vibrational overtone creates intense, diagnostic absorption doublet at 2.16–2.20 µm in Band 12 against high plateau reflectance in Band 11 (1.61 µm), producing high SWIR1/SWIR2 quotient.',
-      geologicalResource: 'ESA Copernicus Open Access Hub & USGS Hydrothermal Alteration Mapping Standards.',
-      agronomicImpact: 'High clay index signifies heavy soil texture with low hydraulic conductivity and prone to waterlogging or compaction, yet exhibiting superior nutrient retention capacity.',
-      color: '#0284c7',
-      layerId: 'clay_ratio'
-    },
-    calcite: {
-      title: 'Calcite & Carbonates (Limestone, Dolomite, Caliche)',
-      chemicalFormula: 'CaCO₃ · CaMg(CO₃)₂',
-      spectralRatio: '(B11 + B03) / B12 (SWIR1 + Green / SWIR2)',
-      sensors: 'Sentinel-2 Bands 3, 11, 12 (Copernicus 10m/20m)',
-      justification: 'Carbonate (CO₃²⁻) radical combination band produces strong absorption at 2.30–2.35 µm in Band 12 relative to high reflectance in SWIR1 and Green bands.',
-      geologicalResource: 'Derived from Sentinel-2 BOA Surface Reflectance normalized via CSIRO/USGS Mineral Indices.',
-      agronomicImpact: 'Indicates calcareous soil horizons (caliche / kankar beds) with alkaline pH (>7.8). May induce iron and manganese chlorosis in crops; does not require agricultural liming.',
-      color: '#c2185b',
-      layerId: 'calcite'
-    },
-    silica: {
-      title: 'Silica & Quartz Sandstone (SiO₂ Rich Matrix)',
-      chemicalFormula: 'SiO₂ (Quartz / Chert)',
-      spectralRatio: 'B11 (SWIR1 1610nm) / B04 (Red 665nm)',
-      sensors: 'Sentinel-2 Bands 4 & 11 (10m / 20m)',
-      justification: 'Quartz grains lack significant Fe or OH absorption in visible and SWIR, maintaining consistently high SWIR1 relative to red band.',
-      geologicalResource: 'Copernicus Sentinel-2 Bottom-of-Atmosphere (BOA) Surface Reflectance.',
-      agronomicImpact: 'Indicates coarse-textured sandy or arenaceous soil. Exhibits very rapid percolation, low water-holding capacity, and high susceptibility to nutrient leaching.',
-      color: '#2e7d32',
-      layerId: 'silica'
-    }
-  }
-
-  const activeInfo = MINERAL_DETAILS[selectedMineral] || MINERAL_DETAILS.ioi
-  const activeStat = mineralStats ? (mineralStats as any)[selectedMineral] : null
-
-  const handleApplyToMap = (layerId: string) => {
-    window.dispatchEvent(new CustomEvent('seva-apply-indicator-layer', { detail: { layerId } }))
-    const el = document.getElementById('my-farms') || document.querySelector('.map-wrap')
-    el?.scrollIntoView({ behavior: 'smooth' })
-  }
-
-  const handleShowPoints = (key: string, name: string, color: string) => {
-    const g = grid.data
-    if (!g) {
-      setPointsNotice('Run the satellite analysis first — no real Sentinel-2 bands are loaded, so no mineral points were drawn.')
-      return
-    }
-
-    // AOI-mean reflectances from the loaded Sentinel-2 scene. No hardcoded bands.
-    let n = 0
-    let b2 = 0, b3 = 0, b4 = 0, b8 = 0, b11 = 0, b12 = 0
-    for (let i = 0; i < g.w * g.h; i++) {
-      if (!g.inside[i] || !g.ok[i]) continue
-      const r2 = g.b.B02?.[i] ?? 0
-      const r3 = g.b.B03?.[i] ?? 0
-      const r4 = g.b.B04?.[i] ?? 0
-      const r8 = g.b.B08?.[i] ?? 0
-      const r11 = g.b.B11?.[i] ?? 0
-      const r12 = g.b.B12?.[i] ?? 0
-      if (r2 <= 0 || r4 <= 0 || r8 <= 0) continue // require physically valid reflectance
-      b2 += r2; b3 += r3; b4 += r4; b8 += r8; b11 += r11; b12 += r12; n++
-    }
-    if (n === 0) {
-      setPointsNotice('No valid Sentinel-2 reflectance pixels inside this AOI — no mineral points were drawn.')
-      return
-    }
-
-    const ring = farmRing(farm)
-    const lons = ring.map(([lon]) => lon)
-    const lats = ring.map(([, lat]) => lat)
-    const hectares = ring.length >= 3 ? ringAreaHa(ring) : (farm.area || 0)
-    const perimeterKm = perimeterM(ring) / 1000
-    const aoiFeature: AOIFeature = {
-      id: farm.id,
-      name: farm.name,
-      createdAt: scene?.datetime ?? '',
-      hectares,
-      acres: hectares * 2.471,
-      perimeterKm,
-      compactnessIndex: perimeterKm > 0 ? (4 * Math.PI * hectares * 0.01) / (perimeterKm * perimeterKm) : 0,
-      centroid: { lat: farm.lat, lon: farm.lon },
-      bounds: [[Math.min(...lats), Math.min(...lons)], [Math.max(...lats), Math.max(...lons)]],
-      coordinates: ring.map(([lon, lat]) => ({ lat, lon })),
-    }
-    const pts = generateRealMineralClusters(aoiFeature, key, {
-      B2: b2 / n, B3: b3 / n, B4: b4 / n, B8: b8 / n, B11: b11 / n, B12: b12 / n,
-      sensor: 'Copernicus Sentinel-2 L2A (AOI mean)',
-      acquisitionDate: scene?.datetime?.slice(0, 10) ?? null,
-    })
-    if (pts.length === 0) {
-      setPointsNotice('No sample points fall inside this AOI boundary — no mineral points were drawn.')
-      return
-    }
-    setPointsNotice(null)
-    window.dispatchEvent(new CustomEvent('seva-show-mineral-points', {
-      detail: {
-        mineralKey: key,
-        mineralName: name,
-        color,
-        points: pts
-      }
-    }))
-    const el = document.getElementById('my-farms') || document.querySelector('.map-wrap')
-    el?.scrollIntoView({ behavior: 'smooth' })
-  }
-
-  return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-      <Status error={grid.error} loading={grid.loading} text="Extracting hyperspectral SWIR mineral bands from Sentinel-2..." />
-
-      {/* Overview Cards Grid */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 12 }}>
-        {[
-          { key: 'ioi', name: 'Iron Oxide', icon: '🪨', stat: mineralStats?.ioi, color: '#e65100' },
-          { key: 'fmi', name: 'Ferrous Silicate', icon: '🌋', stat: mineralStats?.fmi, color: '#d84315' },
-          { key: 'clay', name: 'Clay & Hydroxyl', icon: '🏺', stat: mineralStats?.clay, color: '#0284c7' },
-          { key: 'calcite', name: 'Calcite & Lime', icon: '⚪', stat: mineralStats?.calcite, color: '#c2185b' },
-          { key: 'silica', name: 'Silica / Quartz', icon: '🏖️', stat: mineralStats?.silica, color: '#2e7d32' },
-        ].map(item => {
-          const isSelected = selectedMineral === item.key
-          const pct = item.stat ? item.stat.pctHigh : null
-          const ha = item.stat ? item.stat.ha : null
-          const meanVal = item.stat ? item.stat.mean.toFixed(2) : '—'
-
-          return (
-            <div
-              key={item.key}
-              onClick={() => setSelectedMineral(item.key)}
-              style={{
-                background: isSelected ? '#ffffff' : '#f8fafc',
-                border: isSelected ? `2px solid ${item.color}` : '1px solid #cbd5e1',
-                borderRadius: 12,
-                padding: '14px 16px',
-                cursor: 'pointer',
-                boxShadow: isSelected ? '0 8px 24px rgba(0,0,0,0.1)' : 'none',
-                transition: 'all 0.2s ease',
-              }}
-            >
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 }}>
-                <span style={{ fontSize: 20 }}>{item.icon}</span>
-                <span style={{ fontSize: 10, fontWeight: 700, padding: '2px 6px', borderRadius: 6, background: isSelected ? item.color : '#e2e8f0', color: isSelected ? '#fff' : '#475569' }}>
-                  {pct == null ? '—' : `${f(pct, 0)}% of AOI`}
-                </span>
-              </div>
-              <strong style={{ fontSize: 13, color: '#0f172a', display: 'block' }}>{item.name}</strong>
-              <div style={{ fontSize: 11, color: '#64748b', marginTop: 4 }}>
-                Ratio: <b style={{ color: '#0f172a' }}>{meanVal}</b> · {ha == null ? '—' : `${f(ha, 2)} ha`}
-              </div>
-              <div style={{ height: 4, background: '#e2e8f0', borderRadius: 2, marginTop: 8, overflow: 'hidden' }}>
-                <div style={{ width: `${pct == null ? 0 : Math.min(100, Math.max(5, pct))}%`, background: item.color, height: '100%', borderRadius: 2 }} />
-              </div>
-              <button
-                type="button"
-                onClick={(e) => { e.stopPropagation(); handleShowPoints(item.key, item.name, item.color); }}
-                style={{ marginTop: 10, padding: '5px 10px', fontSize: 10.5, fontWeight: 700, borderRadius: 6, background: item.color, color: '#fff', border: 'none', cursor: 'pointer', width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 5 }}
-                title="Show anomalous cluster points on map"
-              >
-                <Gem size={12} /> Show points
-              </button>
-            </div>
-          )
-        })}
-      </div>
-
-      {pointsNotice && (
-        <div style={{ background: '#fff7ed', border: '1px solid #fdba74', color: '#7c2d12', borderRadius: 10, padding: '10px 14px', fontSize: 12, lineHeight: 1.5 }}>
-          {pointsNotice}
-        </div>
-      )}
-
-      {/* Selected Mineral Deep Dive Card */}
-      {activeInfo && (
-        <div style={{ background: '#ffffff', border: `1.5px solid ${activeInfo.color}`, borderRadius: 14, padding: 22, boxShadow: '0 4px 18px rgba(0,0,0,0.06)' }}>
-          <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12, borderBottom: '1px solid #e2e8f0', paddingBottom: 14, marginBottom: 16 }}>
-            <div>
-              <span style={{ fontSize: 11, fontWeight: 700, textTransform: 'uppercase', color: activeInfo.color, letterSpacing: '0.05em' }}>
-                USGS & Copernicus Hyperspectral Diagnostic Profile
-              </span>
-              <h3 style={{ margin: '4px 0 2px', fontSize: 18, color: '#0f172a' }}>{activeInfo.title}</h3>
-              <code style={{ fontSize: 11, background: '#f1f5f9', padding: '2px 6px', borderRadius: 4, color: '#334155' }}>
-                Formula: {activeInfo.chemicalFormula} · Spectral Ratio: {activeInfo.spectralRatio}
-              </code>
-            </div>
-
-            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-              <button
-                onClick={() => handleShowPoints(selectedMineral, activeInfo.title, activeInfo.color)}
-                className="primary"
-                style={{ background: '#f59e0b', border: 'none', display: 'inline-flex', alignItems: 'center', gap: 6, padding: '9px 16px', borderRadius: 8, fontSize: 12, fontWeight: 700, color: '#fff', cursor: 'pointer' }}
-                title="Plot cluster centroids on the map"
-              >
-                <Gem size={14} /> Show points on Map
-              </button>
-              <button
-                onClick={() => handleApplyToMap(activeInfo.layerId)}
-                className="primary"
-                style={{ background: activeInfo.color, border: 'none', display: 'inline-flex', alignItems: 'center', gap: 6, padding: '9px 16px', borderRadius: 8, fontSize: 12, fontWeight: 700, color: '#fff', cursor: 'pointer' }}
-              >
-                <Layers3 size={14} /> Project Mineral Layer
-              </button>
-            </div>
-          </div>
-
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: 16 }}>
-            {/* Justification Box */}
-            <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: 10, padding: 14 }}>
-              <strong style={{ fontSize: 12, color: '#1e293b', display: 'flex', alignItems: 'center', gap: 6, marginBottom: 6 }}>
-                🔬 Scientific Justification (Why & How Detected)
-              </strong>
-              <p style={{ fontSize: 11.5, color: '#475569', lineHeight: 1.55, margin: 0 }}>
-                {activeInfo.justification}
-              </p>
-            </div>
-
-            {/* Source & Provenance Box */}
-            <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: 10, padding: 14 }}>
-              <strong style={{ fontSize: 12, color: '#1e293b', display: 'flex', alignItems: 'center', gap: 6, marginBottom: 6 }}>
-                🛰️ Resource Provenance (Where Got Resource)
-              </strong>
-              <p style={{ fontSize: 11.5, color: '#475569', lineHeight: 1.55, margin: 0 }}>
-                {activeInfo.geologicalResource}
-              </p>
-              <div style={{ marginTop: 8, fontSize: 10.5, color: '#64748b' }}>
-                Sensors: <code style={{ color: '#0f172a', background: '#e2e8f0', padding: '1px 4px', borderRadius: 3 }}>{activeInfo.sensors}</code>
-              </div>
-            </div>
-          </div>
-
-          {/* Agronomic Impact Box */}
-          <div style={{ background: '#ecfdf5', border: '1px solid #a7f3d0', borderRadius: 10, padding: 14, marginTop: 14 }}>
-            <strong style={{ fontSize: 12, color: '#065f46', display: 'flex', alignItems: 'center', gap: 6, marginBottom: 4 }}>
-              🌾 Agronomic & Soil Fertility Impact
-            </strong>
-            <p style={{ fontSize: 11.5, color: '#166534', lineHeight: 1.55, margin: 0 }}>
-              {activeInfo.agronomicImpact}
-            </p>
-          </div>
-        </div>
-      )}
-
-      <Note src={['s2']}>
-        Mineral indices are computed using Sentinel-2 Level-2A Bottom-of-Atmosphere (BOA) surface reflectance ratios benchmarked against USGS Spectral Library v7 and CSIRO mineral mapping protocols. Ratios reflect relative absorption signatures of topsoil exposed pixels; dense vegetative cover may attenuate soil reflectance signals.
-      </Note>
-    </div>
-  )
-}
-
 export default function Intelligence({ farm }: Props) {
+  const { t } = useI18n()
   const [tab, setTab] = useState<Tab>('map')
   const scene = farm.analysis?.scene
 
   useEffect(() => {
     const onTab = (e: Event) => {
       const custom = e as CustomEvent<Tab>
-      if (custom.detail) setTab(custom.detail)
+      if (custom.detail && TABS.some(([id]) => id === custom.detail)) setTab(custom.detail)
     }
     window.addEventListener('seva-set-lab-tab', onTab)
     return () => window.removeEventListener('seva-set-lab-tab', onTab)
@@ -785,20 +452,20 @@ export default function Intelligence({ farm }: Props) {
 
   return <section className="ag-wrap ge-wrap">
     <div className="intelligence-heading" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-      <h2>Remote field review <span>Latest imagery · changes over time · field zones</span></h2>
+      <h2>{t('lab.remoteFieldReview', 'Remote field review')} <span>{t('lab.remoteFieldReviewSub', 'Latest imagery · changes over time · field zones')}</span></h2>
       <button
+        type="button"
         className={`box-refresh-btn ${spinning ? 'spinning' : ''}`}
-        title="Refresh Analysis lab"
-        aria-label="Refresh Analysis lab"
+        title={t('lab.refreshAria', 'Refresh Analysis lab')}
+        aria-label={t('lab.refreshAria', 'Refresh Analysis lab')}
         onClick={handleRefreshLab}
       >
         <RefreshCw size={14}/>
       </button>
     </div>
-    <div className="ge-tabs" role="tablist">{TABS.map(([id, label, Icon]) => <button key={id} role="tab" aria-selected={tab === id} className={tab === id ? 'on' : ''} onClick={() => setTab(id)}><Icon size={15}/>{label}</button>)}</div>
+    <div className="ge-tabs" role="tablist">{TABS.map(([id, key, fallback, Icon]) => <button type="button" key={id} role="tab" aria-selected={tab === id} className={tab === id ? 'on' : ''} onClick={() => setTab(id)}><Icon size={15}/>{t(key, fallback)}</button>)}</div>
     <div className="ge-body" key={`${tab}:${farm.id}:${refreshKey}`}>
       {tab === 'map' && <MapTab farm={farm} scene={scene}/>}
-      {tab === 'minerals' && <MineralsTab farm={farm} scene={scene}/>}
       {tab === 'plan' && <PlanTab farm={farm}/>}
       {tab === 'change' && <ChangeTab farm={farm}/>}
       {tab === 'film' && <Timelapse farm={farm}/>}

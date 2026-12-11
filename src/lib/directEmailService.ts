@@ -138,6 +138,7 @@ export interface DirectEmailPayload {
   format: 'pdf' | 'html' | 'doc' | 'json' | 'zip' | 'md'
   filename: string
   htmlContent: string
+  reports?: Array<{ lang: string; filename: string; htmlContent: string; format?: string }>
   senderName?: string
   smtpConfig?: {
     host?: string
@@ -310,7 +311,7 @@ async function buildClientEmailFallback(payload: DirectEmailPayload, reasonNote:
  * falling back cleanly to ready-to-send Gmail Web / mailto: / .eml bundle.
  */
 export async function sendReportDirectToEmail(payload: DirectEmailPayload): Promise<DirectEmailResponse> {
-  const { recipientEmail, farmName, reportId, areaHa, ndvi, ndmi, format, filename, htmlContent, senderName } = payload
+  const { recipientEmail, farmName, reportId, areaHa, ndvi, ndmi, format, filename, htmlContent, reports, senderName } = payload
 
   if (!recipientEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(recipientEmail)) {
     throw new Error('Please enter a valid recipient email address (e.g. you@gmail.com).')
@@ -337,6 +338,7 @@ export async function sendReportDirectToEmail(payload: DirectEmailPayload): Prom
     format,
     filename,
     htmlContent,
+    reports,
     senderName: senderName || 'SEVA·GIS Earth Intelligence',
     subject,
     smtpConfig,

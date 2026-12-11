@@ -107,16 +107,18 @@ export function setGeminiApiKey(key: string): void {
  * Constructs a comprehensive prompt for Gemini 4 Argon High.
  */
 function buildArgonPrompt(farm: FarmArgonTelemetry): string {
+  const stageText = (farm.growthStage || 'Vegetative Growth').trim()
+  const promptStage = stageText
   return `You are Gemini 4 Argon with high reasoning capability (thinking_level: high), acting as an expert Senior Agronomist and Remote Sensing Scientist for SEVA·GIS (Spatial Evaluation & Vegetation Analytics).
 
-Analyze the following field telemetry collected from Sentinel-2 L2A BOA reflectance, Copernicus DEM, and ground soil sensors:
+Analyze the following field telemetry collected from Sentinel-2 L2A BOA reflectance, Copernicus DEM, and Open-Meteo weather:
 
 --- FIELD TELEMETRY ---
 Farm Name: ${farm.farmName}
 Location: ${farm.lat.toFixed(4)}°N, ${farm.lon.toFixed(4)}°E
 Area: ${farm.areaHa.toFixed(2)} Hectares (${(farm.areaHa * 2.47105).toFixed(2)} Acres)
 Crop Type: ${farm.crop || 'Unspecified'}
-Growth Stage: ${farm.growthStage || 'Vegetative / Mid-Season'}
+Growth Stage: ${promptStage}
 NDVI (Vegetation Vigor): ${farm.ndvi.toFixed(3)} (Typical healthy range: 0.50 - 0.85)
 NDRE (Red-Edge Chlorophyll / Nitrogen): ${farm.ndre !== undefined ? farm.ndre.toFixed(3) : 'Not available'}
 NDMI (Canopy Moisture): ${farm.ndmi !== undefined ? farm.ndmi.toFixed(3) : 'Not available'}
@@ -127,25 +129,24 @@ Soil Texture: ${farm.soilType || 'Loamy sand / clay loam'}
 Rainfall (Last 7 Days): ${farm.recentRainfallMm !== undefined ? farm.recentRainfallMm.toFixed(1) + ' mm' : '0.0 mm'}
 
 --- INSTRUCTIONS ---
-Perform deep multi-spectral chain-of-thought reasoning:
-1. Cross-reference NDVI vs NDRE vs NDMI to detect hidden physiological stresses (e.g., nitrogen deficiency without visible chlorosis, or root-zone waterlogging vs thermal leaf wilting).
-2. Consider topographic slope: is water pooling or washing nutrients down-gradient?
-3. Provide rigorous, scientifically grounded recommendations complying with FAO-56 and standard ICAR agricultural package of practices.
-4. Return a structured JSON response with exact fields:
+Give farmer-friendly, plain-language stage-specific advice specifically tailored for the "${promptStage}" stage alongside technical chain-of-thought reasoning:
+1. Cross-reference NDVI vs NDRE vs NDMI for the "${promptStage}" stage.
+2. Provide rigorous recommendations complying with FAO-56 and ICAR agricultural package of practices.
+3. Return a structured JSON response with exact fields:
 {
   "headline": "<Short 1-sentence diagnostic summary>",
   "status": "optimal" | "warning" | "critical",
   "confidenceScore": <Float 0.0 to 1.0>,
-  "deepReasoning": "<Comprehensive multi-paragraph analysis detailing spectral band physics and physiological plant response>",
+  "deepReasoning": "<Comprehensive analysis detailing spectral band signals and field stage guidance>",
   "immediateActions": ["<Action 1>", "<Action 2>"],
   "preventiveActions": ["<Action 1>", "<Action 2>"],
   "avoidActions": ["<Avoid 1>", "<Avoid 2>"],
   "nitrogenUreaKgHa": <Number or null>,
   "irrigationDepthMm": <Number or null>,
   "recommendedWindow": "<Optimal timing, e.g. Early morning within 48h>",
-  "advisoryEn": "<Concise 2-sentence farmer advice in English>",
-  "advisoryHi": "<Same advice in natural Hindi (हिन्दी)>",
-  "advisoryTe": "<Same advice in natural Telugu (తెలుగు)>"
+  "advisoryEn": "<Warm 2-3 sentence stage-specific farmer guidance in plain English>",
+  "advisoryHi": "<Same warm stage-specific guidance in natural Hindi (हिन्दी)>",
+  "advisoryTe": "<Same warm stage-specific guidance in natural Telugu (తెలుగు)>"
 }
 `;
 }
@@ -304,7 +305,126 @@ function generateDeterministicFallback(
   farm: FarmArgonTelemetry,
   thinkingLevel: 'low' | 'medium' | 'high'
 ): ArgonAnalysisResult {
-  const { ndvi, ndmi = 0.25, ndre = 0.35, slopeDegrees = 2.0 } = farm;
+  const { ndvi, ndmi = 0.25, ndre = 0.35, slopeDegrees = 2.0, growthStage = '', soilMoisturePct } = farm;
+  const stageKey = growthStage.toLowerCase();
+
+  if (stageKey.includes('land') || stageKey.includes('prep')) {
+    return {
+      model: 'FAO-56 / ICAR Stage Engine [Offline Ready]',
+      thinkingLevel,
+      status: 'optimal',
+      headline: `Land Preparation Guidance · ${farm.soilType || 'Field Soil'} (${slopeDegrees.toFixed(1)}° slope)`,
+      deepReasoningMarkdown: `During **Land Preparation**, bare-soil satellite reflectance helps spot leveling needs before sowing. With a slope of **${slopeDegrees.toFixed(1)}°** and soil moisture around **${soilMoisturePct ?? '—'}%**, prepare level bunds to hold rainwater evenly.`,
+      actionableRecommendations: {
+        immediate: [
+          'Plough when soil is moist enough to crumble cleanly without sticking to tools.',
+          'Level high and low patches along the slope so water does not pool in corners.',
+        ],
+        preventive: [
+          'Mix FYM / compost well into the topsoil before final harrowing.',
+        ],
+        whatToAvoid: [
+          'Avoid deep tillage when soil is waterlogged to prevent hardpan compaction.',
+        ],
+      },
+      variableRateAdvisory: { recommendedWindow: '3–7 days before sowing' },
+      multilingualAdvisories: {
+        english: `Land Preparation for ${farm.crop || 'your crop'}: Level high spots on the ${slopeDegrees.toFixed(1)}° slope, repair field bunds, and apply organic compost into damp soil before sowing.`,
+        hindi: `भूमि तैयारी (${farm.crop || 'फसल'}): ${slopeDegrees.toFixed(1)}° ढलान वाले खेत को समतल करें, मेड़ें ठीक करें और बुवाई से पहले नमी वाली मिट्टी में गोबर की खाद मिलाएं।`,
+        telugu: `నేల తయారీ (${farm.crop || 'పంట'}): ${slopeDegrees.toFixed(1)}° వాలు ఉన్న పొలంలో ఎత్తుపల్లాలు సమానం చేసి, గట్లు సరిచేసి, విత్తడానికి ముందు సేంద్రియ ఎరువు కలపండి.`,
+      },
+      confidenceScore: 0.9,
+      isSimulatedOffline: true,
+    };
+  }
+
+  if (stageKey.includes('sow')) {
+    return {
+      model: 'FAO-56 / ICAR Stage Engine [Offline Ready]',
+      thinkingLevel,
+      status: (soilMoisturePct !== undefined && soilMoisturePct < 15) ? 'warning' : 'optimal',
+      headline: `Sowing & Germination Check · Topsoil Moisture ${soilMoisturePct ?? '—'}%`,
+      deepReasoningMarkdown: `At **Sowing**, seed germination depends on steady topsoil moisture and warm seedbed contact. Current satellite bare-soil / early-cover NDVI is **${ndvi.toFixed(2)}**.`,
+      actionableRecommendations: {
+        immediate: [
+          soilMoisturePct !== undefined && soilMoisturePct < 18
+            ? 'Give light pre-sowing irrigation so seeds sprout evenly across the plot.'
+            : 'Sow treated certified seeds at even row spacing and uniform depth.',
+          'Check any dry corners seen on the red zone of your farm map before sowing.',
+        ],
+        preventive: ['Keep drainage channels clear against sudden heavy rain after sowing.'],
+        whatToAvoid: ['Do not sow seeds deeper than recommended in heavy clay patches.'],
+      },
+      variableRateAdvisory: {
+        irrigationDepthMm: soilMoisturePct !== undefined && soilMoisturePct < 18 ? 18 : 0,
+        recommendedWindow: 'Morning or late afternoon',
+      },
+      multilingualAdvisories: {
+        english: `Sowing Stage for ${farm.crop || 'your crop'}: Treat seeds before sowing, maintain uniform depth, and check the drier edges of the field so every seed sprouts evenly.`,
+        hindi: `बुवाई चरण (${farm.crop || 'फसल'}): बीज उपचारित करके समान गहराई पर बुवाई करें और खेत के सूखे किनारों में हल्की नमी सुनिश्चित करें ताकि अंकुरण एक जैसा हो।`,
+        telugu: `విత్తన దశ (${farm.crop || 'పంట'}): విత్తన శుద్ధి చేసి సమాన లోతులో విత్తండి; మొలకలు సమానంగా రావడానికి ఎండిన అంచుల్లో తేమ చూసుకోండి.`,
+      },
+      confidenceScore: 0.9,
+      isSimulatedOffline: true,
+    };
+  }
+
+  if (stageKey.includes('flower') || stageKey.includes('grain')) {
+    return {
+      model: 'FAO-56 / ICAR Stage Engine [Offline Ready]',
+      thinkingLevel,
+      status: ndmi < 0.12 ? 'warning' : 'optimal',
+      headline: `Flowering & Grain Fill Stage · Canopy Hydration NDMI ${ndmi.toFixed(2)}`,
+      deepReasoningMarkdown: `**Flowering & Grain Fill** is the most water-sensitive period for final grain weight. Satellite NDVI is **${ndvi.toFixed(2)}** and canopy moisture NDMI is **${ndmi.toFixed(2)}**.`,
+      actionableRecommendations: {
+        immediate: [
+          ndmi < 0.12
+            ? 'Provide calm supplemental irrigation now so flowers do not drop during grain set.'
+            : 'Keep soil evenly moist during flowering and walk red patches on foot to check for pests.',
+          'Inspect yellow or weak spots seen on the satellite layer for stem borer or sucking pests.',
+        ],
+        preventive: ['Avoid heavy nitrogen at grain-fill as it increases lodging and pest pressure.'],
+        whatToAvoid: ['Never spray insecticides during peak pollinator hours in mid-morning.'],
+      },
+      variableRateAdvisory: {
+        irrigationDepthMm: ndmi < 0.12 ? 25 : 0,
+        recommendedWindow: 'Early morning or evening',
+      },
+      multilingualAdvisories: {
+        english: `Flowering & Grain Fill for ${farm.crop || 'your crop'}: Protect canopy moisture (NDMI ${ndmi.toFixed(2)}), avoid water stress during grain setting, and walk any red patches on your map to inspect pests early.`,
+        hindi: `फूल और दाना भराव (${farm.crop || 'फसल'}): इस नाजुक समय में नमी (NDMI ${ndmi.toFixed(2)}) बनाए रखें और नक्शे के लाल हिस्सों में जाकर कीट या रोग की जांच करें।`,
+        telugu: `పుష్పించే & గింజ కట్టే దశ (${farm.crop || 'పంట'}): పంటలో తేమ (NDMI ${ndmi.toFixed(2)}) తగ్గకుండా జాగ్రత్త పడండి; మ్యాప్‌లో ఎరుపు భాగంలో పురుగుల తనిఖీ చేయండి.`,
+      },
+      confidenceScore: 0.92,
+      isSimulatedOffline: true,
+    };
+  }
+
+  if (stageKey.includes('harvest')) {
+    return {
+      model: 'FAO-56 / ICAR Stage Engine [Offline Ready]',
+      thinkingLevel,
+      status: 'optimal',
+      headline: `Maturity & Harvest Readiness · Canopy Senescence NDVI ${ndvi.toFixed(2)}`,
+      deepReasoningMarkdown: `At **Harvesting**, declining greenness (NDVI **${ndvi.toFixed(2)}**) and lower canopy water (NDMI **${ndmi.toFixed(2)}**) naturally reflect crop drying and physiological maturity.`,
+      actionableRecommendations: {
+        immediate: [
+          'Stop irrigation 10–14 days before harvest so grains dry uniformly and soil carries machinery safely.',
+          'Harvest when grains reach physiological maturity (hard dough / golden ears) during dry weather.',
+        ],
+        preventive: ['Dry harvested produce cleanly away from damp bunds before bagging.'],
+        whatToAvoid: ['Do not burn crop residue; incorporate straw or use a mulcher to enrich topsoil carbon.'],
+      },
+      variableRateAdvisory: { recommendedWindow: 'Dry midday harvesting window' },
+      multilingualAdvisories: {
+        english: `Harvesting Stage for ${farm.crop || 'your crop'}: Stop watering well before cutting so the field firms up, harvest on a dry sunny day, and mix leftover straw into soil instead of burning.`,
+        hindi: `कटाई चरण (${farm.crop || 'फसल'}): कटाई से पहले सिंचाई बंद करें, सूखे मौसम में फसल काटें और पराली जलाने के बजाय मिट्टी में मिलाएं।`,
+        telugu: `కోత దశ (${farm.crop || 'పంట'}): కోతకు ముందు నీరు ఆపివేయండి, పొడి ఎండలో కోత పూర్తి చేసి గడ్డిని కాల్చకుండా నేలలో కలిపివేయండి.`,
+      },
+      confidenceScore: 0.91,
+      isSimulatedOffline: true,
+    };
+  }
 
   if (ndmi < 0.1) {
     return {

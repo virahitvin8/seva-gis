@@ -5,6 +5,7 @@ import {
 } from 'lucide-react'
 import type { FarmData } from './lib/seva'
 import { fetchWeather, type Weather } from './lib/agro'
+import { useI18n } from './lib/i18n'
 
 type Props = {
   farms: (FarmData & { id: string; name: string; crop?: string })[]
@@ -16,6 +17,7 @@ type Props = {
 const f = (v: number, d = 1) => (Number.isFinite(v) ? v.toFixed(d) : '—')
 
 export default function VillageView({ farms, selectedId, onSelect, onAddBatch }: Props) {
+  const { t } = useI18n()
   const [sortField, setSortField] = useState<'name' | 'health' | 'area'>('health')
   const [csvText, setCsvText] = useState('')
   const [batchModal, setBatchModal] = useState(false)
@@ -138,22 +140,22 @@ export default function VillageView({ farms, selectedId, onSelect, onAddBatch }:
     <section className="ag-wrap" style={{ marginTop: 24, marginBottom: 24 }}>
       <div className="intelligence-heading">
         <h2>
-          Co-operative &amp; Village View <span>multi-field priority audit · district batch analysis · agro-weather alerts</span>
+          {t('village.heading', 'Co-operative & Village View')} <span>{t('village.subheading', 'multi-field priority audit · district batch analysis · agro-weather alerts')}</span>
         </h2>
         <button
           onClick={() => setBatchModal(!batchModal)}
           style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '7px 12px', borderRadius: 8, background: '#0284c7', color: '#fff', border: 'none', fontWeight: 600, fontSize: 13, cursor: 'pointer' }}
         >
-          <Upload size={14} /> Batch CSV Import
+          <Upload size={14} /> {t('village.batchImport', 'Batch CSV Import')}
         </button>
       </div>
 
       {/* Batch CSV Input Modal / Dropdown */}
       {batchModal && (
         <div style={{ background: '#f8fafc', padding: 16, borderRadius: 10, border: '1px solid #cbd5e1', marginBottom: 16 }}>
-          <b style={{ fontSize: 13, color: '#0f172a' }}>Batch CSV Import for FPOs &amp; Extension Officers</b>
+          <b style={{ fontSize: 13, color: '#0f172a' }}>{t('village.batchTitle', 'Batch CSV Import for FPOs & Extension Officers')}</b>
           <p style={{ margin: '4px 0 10px', fontSize: 12, color: 'var(--muted)' }}>
-            Paste comma-separated rows: <code>Farm Name, Latitude, Longitude, Crop, Area_ha</code>
+            {t('village.batchHint', 'Paste comma-separated rows')}: <code>Farm Name, Latitude, Longitude, Crop, Area_ha</code>
           </p>
           <textarea
             rows={4}
@@ -167,13 +169,13 @@ export default function VillageView({ farms, selectedId, onSelect, onAddBatch }:
               onClick={handleBatchCsvSubmit}
               style={{ padding: '6px 14px', borderRadius: 6, background: '#16a34a', color: '#fff', border: 'none', fontWeight: 600, fontSize: 12, cursor: 'pointer' }}
             >
-              Process &amp; Ingest Fields
+              {t('village.ingestBtn', 'Process & Ingest Fields')}
             </button>
             <button
               onClick={() => setBatchModal(false)}
               style={{ padding: '6px 12px', borderRadius: 6, background: '#fff', border: '1px solid var(--border)', fontSize: 12, cursor: 'pointer' }}
             >
-              Cancel
+              {t('common.cancel', 'Cancel')}
             </button>
           </div>
         </div>
@@ -198,12 +200,12 @@ export default function VillageView({ farms, selectedId, onSelect, onAddBatch }:
       {/* Multi-Field Priority Audit Table */}
       <div className="ag-card" style={{ padding: 16, borderRadius: 12, border: '1px solid var(--border)', background: 'var(--card-bg, #fff)' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12, flexWrap: 'wrap', gap: 8 }}>
-          <b style={{ fontSize: 14 }}>Village Field Health &amp; Intervention Priority ({farms.length} plots)</b>
+          <b style={{ fontSize: 14 }}>{t('village.tableTitle', 'Village Field Health & Intervention Priority')} ({farms.length})</b>
           <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12 }}>
-            <span style={{ color: 'var(--muted)' }}>Sort by:</span>
-            <button onClick={() => setSortField('health')} style={{ border: 'none', background: sortField === 'health' ? '#e2e8f0' : 'transparent', padding: '4px 8px', borderRadius: 4, cursor: 'pointer', fontWeight: 600 }}>Health (Poorest First)</button>
-            <button onClick={() => setSortField('area')} style={{ border: 'none', background: sortField === 'area' ? '#e2e8f0' : 'transparent', padding: '4px 8px', borderRadius: 4, cursor: 'pointer', fontWeight: 600 }}>Area</button>
-            <button onClick={() => setSortField('name')} style={{ border: 'none', background: sortField === 'name' ? '#e2e8f0' : 'transparent', padding: '4px 8px', borderRadius: 4, cursor: 'pointer', fontWeight: 600 }}>Name</button>
+            <span style={{ color: 'var(--muted)' }}>{t('village.sortBy', 'Sort by:')}</span>
+            <button onClick={() => setSortField('health')} style={{ border: 'none', background: sortField === 'health' ? '#e2e8f0' : 'transparent', padding: '4px 8px', borderRadius: 4, cursor: 'pointer', fontWeight: 600 }}>{t('village.sortHealth', 'Health')}</button>
+            <button onClick={() => setSortField('area')} style={{ border: 'none', background: sortField === 'area' ? '#e2e8f0' : 'transparent', padding: '4px 8px', borderRadius: 4, cursor: 'pointer', fontWeight: 600 }}>{t('village.colArea', 'Area')}</button>
+            <button onClick={() => setSortField('name')} style={{ border: 'none', background: sortField === 'name' ? '#e2e8f0' : 'transparent', padding: '4px 8px', borderRadius: 4, cursor: 'pointer', fontWeight: 600 }}>{t('village.sortName', 'Name')}</button>
           </div>
         </div>
 
@@ -211,15 +213,15 @@ export default function VillageView({ farms, selectedId, onSelect, onAddBatch }:
           <table className="gt-table" style={{ width: '100%', fontSize: 12 }}>
             <thead>
               <tr>
-                <th>Priority</th>
-                <th>Farm Name</th>
-                <th>Crop</th>
-                <th>Area</th>
-                <th>Health Score</th>
-                <th>NDVI Vigour</th>
-                <th>NDMI Moisture</th>
-                <th>Irrigate Today?</th>
-                <th>Action</th>
+                <th>{t('village.colPriority', 'Priority')}</th>
+                <th>{t('village.colFarmName', 'Farm Name')}</th>
+                <th>{t('village.colCrop', 'Crop')}</th>
+                <th>{t('village.colArea', 'Area')}</th>
+                <th>{t('village.colScore', 'Health Score')}</th>
+                <th>NDVI</th>
+                <th>NDMI</th>
+                <th>{t('village.colIrrigate', 'Water Check')}</th>
+                <th>{t('village.colAction', 'Action')}</th>
               </tr>
             </thead>
             <tbody>
@@ -238,7 +240,7 @@ export default function VillageView({ farms, selectedId, onSelect, onAddBatch }:
                   <td>{rf.analysis?.ndmi.mean.toFixed(2) ?? '—'}</td>
                   <td>
                     <span style={{ fontWeight: 600, color: rf.needsWater ? '#dc2626' : '#16a34a' }}>
-                      {rf.needsWater ? 'YES (Deficit)' : 'No (Adequate)'}
+                      {rf.needsWater ? t('village.waterDeficit', 'Low moisture') : t('village.waterOk', 'Adequate')}
                     </span>
                   </td>
                   <td>
@@ -246,7 +248,7 @@ export default function VillageView({ farms, selectedId, onSelect, onAddBatch }:
                       onClick={() => onSelect(rf.id)}
                       style={{ padding: '3px 8px', borderRadius: 4, border: '1px solid var(--border)', background: '#fff', fontSize: 11, cursor: 'pointer', fontWeight: 600 }}
                     >
-                      Inspect
+                      {t('village.inspectBtn', 'Inspect')}
                     </button>
                   </td>
                 </tr>

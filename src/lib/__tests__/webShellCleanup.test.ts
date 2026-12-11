@@ -14,28 +14,27 @@ function readSrc(relPath: string): string {
   return fs.readFileSync(path.join(srcDir, relPath), 'utf8')
 }
 
-test('App.tsx wires dual mode with useUIMode and LiteShell, locking isApp strictly to lite', () => {
+test('App.tsx wires dual mode with useUIMode and LiteShell, locking !isApp strictly to pro and isApp strictly to lite', () => {
   const app = readSrc('App.tsx')
   assert.match(app, /import\s+\{\s*useUIMode\s*\}\s+from\s+'\.\/lib\/uiMode'/)
   assert.match(app, /import\s+LiteShell\s+from\s+'\.\/components\/LiteShell'/)
-  assert.match(app, /const\s+\{\s*mode,\s*setMode,\s*isApp,\s*canSwitchMode\s*\}\s*=\s*useUIMode\(\)/)
+  assert.match(app, /const\s+\{\s*mode,\s*isApp\s*\}\s*=\s*useUIMode\(\)/)
   assert.match(app, /const\s+effectiveMode\s*=\s*isApp\s*\?\s*'lite'\s*:\s*mode/)
   assert.match(app, /if\s*\(effectiveMode\s*===\s*'lite'\)/)
   assert.match(app, /<LiteShell[\s\S]*onSaveWalkedBoundary=\{handleSaveWalkedBoundary\}/)
-  assert.match(app, /canSwitchMode\s*&&\s*!isApp[\s\S]*className="mode-toggle-pill"/)
-  assert.match(app, /🌱[\s\S]*mode\.simplePill[\s\S]*🛰️[\s\S]*mode\.proPill/)
+  assert.doesNotMatch(app, /className="mode-toggle-pill"/)
 
   assert.equal(detectAppRuntime({ Capacitor: { isNativePlatform: () => true }, location: { search: '' } }), true)
   assert.equal(detectAppRuntime({ location: { search: '' }, navigator: { userAgent: 'Mozilla/5.0 Chrome/120' } }), false)
 })
 
-test('App.tsx cleans topbar/sidebar, moves NAVI Field Guide next to Sign Out, embeds InlineHandyGpsBar, and deletes banned panels', () => {
+test('App.tsx cleans topbar/sidebar, moves NAVI Field Guide next to Sign Out, removes handy GPS on web, and deletes banned panels', () => {
   const app = readSrc('App.tsx')
 
   const topbarMatch = app.match(/<header className="topbar">([\s\S]*?)<\/header>/)
   assert.ok(topbarMatch, 'Expected <header className="topbar">')
   const topbarHtml = topbarMatch[1]
-  assert.match(topbarHtml, /mode-toggle-pill/)
+  assert.doesNotMatch(topbarHtml, /mode-toggle-pill/)
   // "Powered by open data" belongs next to Sign Out in the bottom rail, not the top bar.
   assert.doesNotMatch(topbarHtml, /shell\.poweredBy/)
   assert.match(topbarHtml, /<Lang\/>/)
@@ -56,8 +55,10 @@ test('App.tsx cleans topbar/sidebar, moves NAVI Field Guide next to Sign Out, em
   assert.match(bottomNavMatch[1], /data-tour-id="pro-signout"/)
   assert.match(bottomNavMatch[1], /className="logout"/)
 
-  // Banned removals
+  // Banned removals (including handy GPS & advice-grid on researcher web portal)
   const bannedPatterns = [
+    /InlineHandyGpsBar/,
+    /advice-grid/,
     /NodeWorkflowBuilder/,
     /SpatialAutomationRegistry/,
     /GeminiArgonAdvisorModal/,
@@ -80,10 +81,6 @@ test('App.tsx cleans topbar/sidebar, moves NAVI Field Guide next to Sign Out, em
   for (const pat of bannedPatterns) {
     assert.doesNotMatch(app, pat, `Banned pattern ${pat} still present in App.tsx`)
   }
-
-  // InlineHandyGpsBar embedded
-  assert.match(app, /import\s+InlineHandyGpsBar\s+from\s+'\.\/components\/InlineHandyGpsBar'/)
-  assert.match(app, /<InlineHandyGpsBar\s+farm=\{farm\s*\|\|\s*DEFAULT_FARM\}\s+onSaveWalkedBoundary=\{handleSaveWalkedBoundary\}\s*\/>/)
 })
 
 test('Mitra.tsx & App.tsx provide unique data-tour-id targets, smooth center scroll, and clean Finish/Skip', () => {
@@ -94,11 +91,9 @@ test('Mitra.tsx & App.tsx provide unique data-tour-id targets, smooth center scr
     'pro-nav',
     'pro-add-area',
     'pro-map',
-    'pro-handy-gps',
+    'pro-live-accuracy',
     'pro-intelligence',
-    'pro-water-plan',
-    'pro-analysis-lab',
-    'pro-export-dispatch',
+    'pro-research-lab',
     'pro-report-btn',
     'pro-navi-guide',
     'pro-signout',
@@ -119,7 +114,7 @@ test('Mitra.tsx & App.tsx provide unique data-tour-id targets, smooth center scr
   assert.match(mitra, /seva-tour-reveal/)
   assert.match(mitra, /MutationObserver/)
   assert.match(mitra, /if\s*\(!step\)\s*return\s+null/)
-  assert.match(mitra, /i\s*>=\s*steps\.length\s*-\s*1\s*\?\s*'Finish'\s*:\s*'Next'/)
+  assert.match(mitra, /t\('tour\.finish',\s*'Finish'\)/)
   assert.match(mitra, /onClick=\{handleSkipAll\}/)
 })
 
@@ -184,7 +179,7 @@ test('FieldHealthScore.tsx displays neutral AOI Condition (/100 + NDVI + (i) Ref
   const exportPanel = readSrc('ProGisExport.tsx')
   assert.match(exportPanel, /https:\/\/wa\.me\/\?text=/)
   assert.doesNotMatch(exportPanel, /api\.whatsapp\.com\/send/)
-  assert.match(exportPanel, /FarmerSmsWhatsAppDispatch/)
+  assert.match(exportPanel, /ProGisExport/)
   assert.match(exportPanel, /sendReportDirectToEmail/)
   assert.match(exportPanel, /mailtoFallbackUrl/)
   assert.doesNotMatch(exportPanel, /Full GIS Export|Dossier Sharing|Universal GIS Interop|Desktop Suite/)

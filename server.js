@@ -18,6 +18,7 @@ import { handleSecurityRoutes } from './backend/security_telemetry.js';
 import { dispatchReportEmail } from './server/directMailService.js';
 import { applyCorsHeaders } from './server/corsPolicy.js';
 import { createScoutSession, submitScoutData, getScoutSession } from './server/scoutBeaconService.js';
+import { handleGoogleOAuthRoutes } from './server/googleOAuthCore.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -28,25 +29,6 @@ const HOST = '0.0.0.0';
 
 function applyCors(req, res) {
   applyCorsHeaders(req, res);
-}
-
-// OAuth 2.0 state registry (server-side, single-use, 10-minute TTL)
-const OAUTH_STATE_TTL_MS = 10 * 60 * 1000;
-const pendingOAuthStates = new Map();
-function issueOAuthState() {
-  const now = Date.now();
-  for (const [key, issuedAt] of pendingOAuthStates) {
-    if (now - issuedAt > OAUTH_STATE_TTL_MS) pendingOAuthStates.delete(key);
-  }
-  const state = crypto.randomUUID();
-  pendingOAuthStates.set(state, now);
-  return state;
-}
-function consumeOAuthState(state) {
-  const issuedAt = state ? pendingOAuthStates.get(state) : undefined;
-  if (issuedAt === undefined) return false;
-  pendingOAuthStates.delete(state);
-  return Date.now() - issuedAt <= OAUTH_STATE_TTL_MS;
 }
 
 const MIME_TYPES = {
@@ -311,110 +293,14 @@ const server = http.createServer((req, res) => {
     return;
   }
 
-  // Google OAuth 2.0 Status & URL (Fixes 401: invalid_client)
-  if (urlPath === '/api/auth/google/status' && req.method === 'GET') {
-    const clientId = process.env.GOOGLE_CLIENT_ID || process.env.VITE_GOOGLE_CLIENT_ID || '';
-    const isValidFormat = Boolean(clientId) && clientId.endsWith('.apps.googleusercontent.com') && !clientId.includes('your-google');
-    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
-    res.end(JSON.stringify({
-      configured: isValidFormat,
-      clientId: isValidFormat ? clientId : null,
-      diagnostic: isValidFormat ? 'Google OAuth ready' : 'Configure GOOGLE_CLIENT_ID in .env or use Guest Mode.',
-    }));
-    return;
-  }
-
-  if (urlPath === '/api/auth/google/url' && req.method === 'GET') {
-    const clientId = process.env.GOOGLE_CLIENT_ID || process.env.VITE_GOOGLE_CLIENT_ID || '';
-    if (!clientId || !clientId.endsWith('.apps.googleusercontent.com') || clientId.includes('your-google')) {
-      res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
-      res.end(JSON.stringify({
-        error: 'OAUTH_CLIENT_NOT_CONFIGURED',
-        message: 'Prevented redirect to 401 invalid_client screen. Configure GOOGLE_CLIENT_ID in .env or continue in Guest Mode.',
-      }));
-      return;
-    }
-    // Callback origin is a fixed site origin (or explicit env) — never the
-    // spoofable Host header.
-    const appOrigin = process.env.GOOGLE_APP_ORIGIN || 'https://sevagis.dpdns.org';
-    const redirectUri = process.env.GOOGLE_REDIRECT_URI || `${appOrigin}/api/auth/google/callback`;
-    const scope = encodeURIComponent('openid email profile https://www.googleapis.com/auth/drive.file');
-    const state = issueOAuthState();
-    const authUrl = `https://accounts.google.com/o/oauth2/v2/auth?client_id=${encodeURIComponent(clientId)}&redirect_uri=${encodeURIComponent(redirectUri)}&response_type=code&scope=${scope}&access_type=offline&prompt=consent&state=${encodeURIComponent(state)}`;
-    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
-    res.end(JSON.stringify({ authUrl, state }));
-    return;
-  }
-
-  // Google OAuth 2.0 callback: validates the single-use state issued above and
-  // exchanges the code server-side. Requires GOOGLE_CLIENT_SECRET on the host.
-  if (urlPath === '/api/auth/google/callback' && req.method === 'GET') {
-    const parsed = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
-    const error = parsed.searchParams.get('error');
-    const code = parsed.searchParams.get('code');
-    const state = parsed.searchParams.get('state');
-    const appOrigin = process.env.GOOGLE_APP_ORIGIN || 'https://sevagis.dpdns.org';
-
-    if (error) {
-      res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
-      res.end(JSON.stringify({ error: 'OAUTH_PROVIDER_ERROR', detail: error }));
-      return;
-    }
-    if (!consumeOAuthState(state)) {
-      res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
-      res.end(JSON.stringify({ error: 'OAUTH_STATE_INVALID', message: 'Missing, expired or already-used OAuth state. Restart the sign-in flow.' }));
-      return;
-    }
-    if (!code) {
-      res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
-      res.end(JSON.stringify({ error: 'OAUTH_CODE_MISSING' }));
-      return;
-    }
-
-    const clientId = process.env.GOOGLE_CLIENT_ID || process.env.VITE_GOOGLE_CLIENT_ID || '';
-    const clientSecret = process.env.GOOGLE_CLIENT_SECRET || '';
-    const redirectUri = process.env.GOOGLE_REDIRECT_URI || `${appOrigin}/api/auth/google/callback`;
-    if (!clientSecret || !clientId) {
-      res.writeHead(501, { 'Content-Type': 'application/json; charset=utf-8' });
-      res.end(JSON.stringify({
-        error: 'OAUTH_SERVER_NOT_CONFIGURED',
-        message: 'Set GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET to enable server-side token exchange.',
-      }));
-      return;
-    }
-
-    (async () => {
-      try {
-        const tokenRes = await fetch('https://oauth2.googleapis.com/token', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-          body: new URLSearchParams({
-            code,
-            client_id: clientId,
-            client_secret: clientSecret,
-            redirect_uri: redirectUri,
-            grant_type: 'authorization_code',
-          }),
-          signal: AbortSignal.timeout(10000),
-        });
-        const tokenData = await tokenRes.json();
-        if (!tokenRes.ok || !tokenData?.id_token) {
-          res.writeHead(502, { 'Content-Type': 'application/json; charset=utf-8' });
-          res.end(JSON.stringify({ error: 'OAUTH_TOKEN_EXCHANGE_FAILED', detail: tokenData?.error || 'no id_token returned' }));
-          return;
-        }
-        // Decode the id_token payload returned directly by Google's token endpoint.
-        const payloadJson = JSON.parse(Buffer.from(tokenData.id_token.split('.')[1], 'base64url').toString('utf8'));
-        const email = typeof payloadJson.email === 'string' ? payloadJson.email : '';
-        res.writeHead(302, {
-          Location: `${appOrigin}/#google-oauth=${encodeURIComponent(email)}`,
-        });
-        res.end();
-      } catch (err) {
-        res.writeHead(502, { 'Content-Type': 'application/json; charset=utf-8' });
-        res.end(JSON.stringify({ error: 'OAUTH_TOKEN_EXCHANGE_FAILED', detail: String(err && err.message || err) }));
+  // Google OAuth 2.0 Status, URL, Callback & Single-Use Ticket Session
+  if (urlPath.startsWith('/api/auth/google/')) {
+    void handleGoogleOAuthRoutes(req, res, urlPath).then((handled) => {
+      if (!handled && !res.writableEnded) {
+        res.writeHead(404, { 'Content-Type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify({ error: 'Not found' }));
       }
-    })();
+    });
     return;
   }
 

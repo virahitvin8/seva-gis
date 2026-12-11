@@ -49,10 +49,14 @@ import {
 } from './lib/db'
 import {
   authenticateWithGoogle,
+  consumeGoogleOAuthCallback,
+  discoverRuntimeGoogleClientId,
   disconnectGoogle,
   getGoogleClientId,
   getGoogleUser,
+  isGoogleRedirectOAuthAvailable,
   isRealGoogleClientId,
+  startGoogleRedirectSignIn,
 } from './lib/googleDriveVault'
 import { logoMark as logo } from './assets/brand'
 
@@ -433,8 +437,11 @@ function GooglePickerModal({
   saved,
   busy,
   onLaunchOAuth,
+  onLaunchRedirect,
+  redirectAvailable,
   onPickSaved,
   onChooseEmail,
+  onCreateEmail,
   onChooseGuest,
   t,
 }: {
@@ -444,8 +451,11 @@ function GooglePickerModal({
   saved: Known[]
   busy: boolean
   onLaunchOAuth: () => void
+  onLaunchRedirect: () => void
+  redirectAvailable: boolean
   onPickSaved: (email: string) => void
   onChooseEmail: () => void
+  onCreateEmail: () => void
   onChooseGuest: () => void
   t: TranslateFn
 }) {
@@ -626,6 +636,45 @@ function GooglePickerModal({
             </button>
           )}
 
+          {configured && redirectAvailable && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={onLaunchRedirect}
+              style={{
+                width: '100%',
+                padding: '10px 16px',
+                borderRadius: 12,
+                background: '#eff6ff',
+                color: '#1d4ed8',
+                fontWeight: 700,
+                fontSize: 13,
+                border: '1px solid #bfdbfe',
+                cursor: 'pointer',
+              }}
+            >
+              {t('auth.googleRedirectBtn', 'Continue via Google Redirect (if popup blocked)')}
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={onCreateEmail}
+            style={{
+              width: '100%',
+              padding: '11px 16px',
+              borderRadius: 12,
+              background: '#ecfdf5',
+              color: '#065f46',
+              fontWeight: 700,
+              fontSize: 13.5,
+              border: '1px solid #86efac',
+              cursor: 'pointer',
+            }}
+          >
+            {t('auth.createGmailAccount', 'Create account with your @gmail.com / Email')}
+          </button>
+
           <button
             type="button"
             onClick={onChooseEmail}
@@ -641,7 +690,7 @@ function GooglePickerModal({
               cursor: 'pointer',
             }}
           >
-            {t('auth.useEmailAccount', 'Use Email Sign In / Sign Up')}
+            {t('auth.useEmailAccount', 'Sign in to Existing Email Account')}
           </button>
 
           <button
@@ -680,10 +729,21 @@ export default function AuthGate({ children }: { children: ReactNode }) {
   const [form, setForm] = useState<AuthFormState>({ name: '', email: '', password: '', confirmPassword: '' })
   const [showPassword, setShowPassword] = useState(false)
   const [error, setError] = useState('')
+  const [missingAccountEmail, setMissingAccountEmail] = useState('')
   const [busy, setBusy] = useState(false)
+  const [splashStage, setSplashStage] = useState<'logo' | 'loader' | 'ready'>(() => {
+    if (!detectAppRuntime()) return 'ready'
+    const reduced =
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    return reduced ? 'ready' : 'logo'
+  })
   const [saved, setSaved] = useState<Known[]>(known)
   const [guideModalOpen, setGuideModalOpen] = useState(false)
   const [googleModalOpen, setGoogleModalOpen] = useState(false)
+  const [googleSignInConfigured, setGoogleSignInConfigured] = useState<boolean>(() => isRealGoogleClientId(getGoogleClientId()))
+  const [googleRedirectAvailable, setGoogleRedirectAvailable] = useState<boolean>(() => isGoogleRedirectOAuthAvailable())
   const [rememberMe, setRememberMe] = useState<boolean>(() => {
     try {
       return localStorage.getItem(REMEMBER_FLAG_KEY) !== 'false'
@@ -695,8 +755,23 @@ export default function AuthGate({ children }: { children: ReactNode }) {
   const pwRef = useRef<HTMLInputElement>(null)
   const guestInputRef = useRef<HTMLInputElement>(null)
 
-  // Real Google OAuth Account Picker (prompt: 'select_account consent') requires VITE_GOOGLE_CLIENT_ID.
-  const googleSignInConfigured = isRealGoogleClientId(getGoogleClientId())
+  useEffect(() => {
+    discoverRuntimeGoogleClientId().then(status => {
+      setGoogleSignInConfigured(status.configured)
+      setGoogleRedirectAvailable(status.redirectAvailable)
+    })
+  }, [])
+
+  // Mobile App splash choreography: Logo appears -> transitions to website Loader -> opens Login
+  useEffect(() => {
+    if (splashStage === 'ready') return
+    if (splashStage === 'logo') {
+      const t1 = window.setTimeout(() => setSplashStage('loader'), 850)
+      return () => window.clearTimeout(t1)
+    }
+    const t2 = window.setTimeout(() => setSplashStage('ready'), 800)
+    return () => window.clearTimeout(t2)
+  }, [splashStage])
 
   async function enter(w: Who, persistOnDevice = rememberMe) {
     sessionStorage.removeItem('seva-bye')
@@ -744,6 +819,21 @@ export default function AuthGate({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     ;(async () => {
+      const oauthRes = await consumeGoogleOAuthCallback()
+      if (oauthRes?.user) {
+        const u = await registerOrLoginGoogleUser(oauthRes.user)
+        await enter({ id: u.id, name: u.name, email: u.email, isGoogle: true, picture: oauthRes.user.picture }, rememberMe)
+        setSplashStage('ready')
+        setBooting(false)
+        return
+      }
+      if (oauthRes?.error) {
+        setError(oauthRes.error)
+        setSplashStage('ready')
+        setBooting(false)
+        return
+      }
+
       const params = new URLSearchParams(window.location.search)
       if (sessionStorage.getItem('seva-bye') || params.has('auth') || params.has('login') || params.has('signin')) {
         setBooting(false)
@@ -814,6 +904,7 @@ export default function AuthGate({ children }: { children: ReactNode }) {
   async function submitEmailAuth(e: React.FormEvent, activeMode: 'in' | 'up' = mode) {
     e.preventDefault()
     setError('')
+    setMissingAccountEmail('')
     setBusy(true)
     try {
       const cleanEmail = form.email.trim().toLowerCase()
@@ -846,8 +937,9 @@ export default function AuthGate({ children }: { children: ReactNode }) {
         }
         const existing = await db.users.where('email').equals(cleanEmail).first()
         if (!existing) {
+          setMissingAccountEmail(cleanEmail)
           throw new Error(
-            t('auth.errNoAccount', 'No account with this email exists on this device. Check the address or create an account.')
+            t('auth.errNoAccount', 'No account with this email exists on this device yet. Tap "Create account with this email" below.')
           )
         }
         if (existing.hash === 'google_oauth_authenticated') {
@@ -895,20 +987,24 @@ export default function AuthGate({ children }: { children: ReactNode }) {
 
   async function handleGoogleSignIn() {
     setError('')
-    if (!googleSignInConfigured) {
-      // Never auto-pick a demo account; open explicit account picker & OAuth setup dialog.
+    const discovered = await discoverRuntimeGoogleClientId()
+    const configuredNow = discovered.configured || googleSignInConfigured
+    setGoogleSignInConfigured(configuredNow)
+    setGoogleRedirectAvailable(discovered.redirectAvailable)
+
+    if (!configuredNow) {
       setGoogleModalOpen(true)
       return
     }
     setBusy(true)
     try {
-      const res = await authenticateWithGoogle()
+      const res = await authenticateWithGoogle(form.email || undefined, { includeDriveScope: false })
       if (res.success && res.user) {
         const u = await registerOrLoginGoogleUser(res.user)
         await enter({ id: u.id, name: u.name, email: u.email, isGoogle: true, picture: res.user.picture }, rememberMe)
         return
       }
-      setError(res.error || t('auth.errGoogleFailed', 'Google sign-in was cancelled or unavailable.'))
+      if (res.error) setError(res.error)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Google sign-in could not be completed.')
     } finally {
@@ -944,6 +1040,7 @@ export default function AuthGate({ children }: { children: ReactNode }) {
     setMode(nextMode)
     setGuestAsk(false)
     setError('')
+    setMissingAccountEmail('')
   }
 
   const pickRememberedEmail = (email: string) => {
@@ -956,7 +1053,26 @@ export default function AuthGate({ children }: { children: ReactNode }) {
     setTimeout(() => pwRef.current?.focus(), 40)
   }
 
-  if (booting) {
+  if (isAppRuntime && !who && splashStage === 'logo') {
+    return (
+      <div className="ll-full" style={{ background: 'linear-gradient(155deg, #07110c 0%, #0d1d15 55%, #0b1f35 100%)' }}>
+        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 14, color: '#ffffff', textAlign: 'center', padding: 24 }}>
+          <img
+            src={logo}
+            alt="SEVA·GIS"
+            style={{ width: 96, height: 96, objectFit: 'contain', filter: 'drop-shadow(0 10px 28px rgba(16,185,129,0.45))' }}
+            onError={e => { e.currentTarget.src = '/logo.png' }}
+          />
+          <div style={{ fontSize: 28, fontWeight: 900, letterSpacing: '-0.02em' }}>
+            SEVA<span style={{ color: '#34d399' }}>.GIS</span>
+          </div>
+          <div style={{ fontSize: 12.5, color: '#a7f3d0', fontWeight: 600 }}>Where Satellites Meet Soil</div>
+        </div>
+      </div>
+    )
+  }
+
+  if (booting || (isAppRuntime && !who && splashStage === 'loader')) {
     return (
       <div className="ll-full">
         <div
@@ -1001,11 +1117,16 @@ export default function AuthGate({ children }: { children: ReactNode }) {
       open={googleModalOpen}
       onClose={() => setGoogleModalOpen(false)}
       configured={googleSignInConfigured}
+      redirectAvailable={googleRedirectAvailable}
       saved={saved}
       busy={busy}
       onLaunchOAuth={() => {
         setGoogleModalOpen(false)
         void handleGoogleSignIn()
+      }}
+      onLaunchRedirect={() => {
+        setGoogleModalOpen(false)
+        void startGoogleRedirectSignIn(form.email || undefined, false)
       }}
       onPickSaved={pickRememberedEmail}
       onChooseEmail={() => {
@@ -1013,6 +1134,12 @@ export default function AuthGate({ children }: { children: ReactNode }) {
         setGuestAsk(false)
         setMode('in')
         if (isAppRuntime) setMobileView('in')
+      }}
+      onCreateEmail={() => {
+        setGoogleModalOpen(false)
+        setGuestAsk(false)
+        setMode('up')
+        if (isAppRuntime) setMobileView('up')
       }}
       onChooseGuest={() => {
         setGoogleModalOpen(false)
@@ -1237,7 +1364,32 @@ export default function AuthGate({ children }: { children: ReactNode }) {
               </div>
               {error && (
                 <div className="au-err" role="alert">
-                  {error}
+                  <div>{error}</div>
+                  {missingAccountEmail && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setForm(prev => ({ ...prev, email: missingAccountEmail }))
+                        setMissingAccountEmail('')
+                        setError('')
+                        setMode('up')
+                        setMobileView('up')
+                      }}
+                      style={{
+                        marginTop: 6,
+                        padding: '5px 10px',
+                        borderRadius: 8,
+                        background: '#ecfdf5',
+                        border: '1px solid #10b981',
+                        color: '#065f46',
+                        fontWeight: 700,
+                        fontSize: 12,
+                        cursor: 'pointer',
+                      }}
+                    >
+                      {t('auth.switchToCreate', 'Create account with this email →')}
+                    </button>
+                  )}
                 </div>
               )}
             </div>
@@ -1315,7 +1467,32 @@ export default function AuthGate({ children }: { children: ReactNode }) {
               />
               {error && (
                 <div className="au-err" role="alert">
-                  {error}
+                  <div>{error}</div>
+                  {missingAccountEmail && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setForm(prev => ({ ...prev, email: missingAccountEmail }))
+                        setMissingAccountEmail('')
+                        setError('')
+                        setMode('up')
+                        setMobileView('up')
+                      }}
+                      style={{
+                        marginTop: 6,
+                        padding: '5px 10px',
+                        borderRadius: 8,
+                        background: '#ecfdf5',
+                        border: '1px solid #10b981',
+                        color: '#065f46',
+                        fontWeight: 700,
+                        fontSize: 12,
+                        cursor: 'pointer',
+                      }}
+                    >
+                      {t('auth.switchToCreate', 'Create account with this email →')}
+                    </button>
+                  )}
                 </div>
               )}
               <button
@@ -1614,7 +1791,31 @@ export default function AuthGate({ children }: { children: ReactNode }) {
 
             {error && (
               <div className="au-err" role="alert">
-                {error}
+                <div>{error}</div>
+                {missingAccountEmail && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setForm(prev => ({ ...prev, email: missingAccountEmail }))
+                      setMissingAccountEmail('')
+                      setError('')
+                      setMode('up')
+                    }}
+                    style={{
+                      marginTop: 6,
+                      padding: '5px 10px',
+                      borderRadius: 8,
+                      background: '#ecfdf5',
+                      border: '1px solid #10b981',
+                      color: '#065f46',
+                      fontWeight: 700,
+                      fontSize: 12,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    {t('auth.switchToCreate', 'Create account with this email →')}
+                  </button>
+                )}
               </div>
             )}
 

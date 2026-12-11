@@ -3,6 +3,7 @@ import { ArrowDownToLine, CalendarClock, TrendingDown, TrendingUp } from 'lucide
 import { ScaleBox } from './Scale'
 import { weekKey, type WeekRec } from './lib/seva'
 import AoiHealthScorePie from './AoiHealthScorePie'
+import { useI18n } from './lib/i18n'
 
 type WFarm = { id: string; name: string; crop?: string; area?: number; passes?: WeekRec[]; analysis?: { ndvi: { mean: number }; ndmi: { mean: number }; stressPct: number; scene: { datetime: string } } }
 type Period = 'day' | 'week' | 'month'
@@ -64,6 +65,7 @@ function Bars({ records, now, period }: { records: WeekRec[]; now?: number; peri
 }
 
 export default function WeeklyRecords({ farms, farm, onSelect }: { farms: WFarm[]; farm: WFarm; onSelect: (id: string) => void }) {
+  const { t } = useI18n()
   const [period, setPeriod] = useState<Period>('week')
   const cfg = PERIODS.find(p => p.id === period)!
   const c = compare(farm, period), v = verdict(c.now, c.last, cfg.unit)
@@ -74,16 +76,16 @@ export default function WeeklyRecords({ farms, farm, onSelect }: { farms: WFarm[
     const a = document.createElement('a'); a.href = url; a.download = `seva-crop-health-${period}.csv`; a.click(); URL.revokeObjectURL(url)
   }
   return <section className="weekly">
-    <div className="intelligence-heading"><h2>Crop cover history <span>Sentinel-2 passes saved on this device · up to 12 months</span></h2>
-      <div className="wk-seg" role="tablist" aria-label="Timeframe">{PERIODS.map(p => <button key={p.id} role="tab" aria-selected={period === p.id} className={period === p.id ? 'on' : ''} onClick={() => setPeriod(p.id)}>{p.short}</button>)}</div>
-      <button onClick={exportCsv}><ArrowDownToLine size={15}/>Export CSV</button></div>
+    <div className="intelligence-heading"><h2>{t('weekly.title', 'Crop cover history')} <span>{t('weekly.subtitle', 'Sentinel-2 passes saved on this device · up to 12 months')}</span></h2>
+      <div className="wk-seg" role="tablist" aria-label="Timeframe">{PERIODS.map(p => <button key={p.id} role="tab" aria-selected={period === p.id} className={period === p.id ? 'on' : ''} onClick={() => setPeriod(p.id)}>{t(`weekly.period.${p.id}`, p.short)}</button>)}</div>
+      <button onClick={exportCsv}><ArrowDownToLine size={15}/>{t('weekly.exportCsv', 'Export CSV')}</button></div>
     <div className="wk-grid">
-      <div className="wk-card"><div className="wk-title"><CalendarClock size={16}/>{farm.name}<small>{cfg.long} NDVI vs present condition</small></div>
+      <div className="wk-card"><div className="wk-title"><CalendarClock size={16}/>{farm.name}<small>{cfg.long} NDVI</small></div>
         <Bars records={c.rows} now={c.now} period={period}/>
         <ScaleBox id="ndvi" compact/>
         <div className={`wk-verdict ${v.up ? 'ok' : 'bad'}`}>{v.up ? <TrendingUp size={16}/> : <TrendingDown size={16}/>}{v.text}</div>
-        <div className="wk-deltas"><Delta name={cfg.prev} now={c.now} then={c.last?.ndvi}/><Delta name={cfg.back} now={c.now} then={c.back?.ndvi}/><Delta name="Season peak" now={c.now} then={c.peak}/></div></div>
-      <div className="wk-card"><div className="wk-title">Field leaderboard<small>Change vs {cfg.unit}, worst first</small></div>
+        <div className="wk-deltas"><Delta name={cfg.prev} now={c.now} then={c.last?.ndvi}/><Delta name={cfg.back} now={c.now} then={c.back?.ndvi}/><Delta name={t('weekly.seasonPeak', 'Season peak')} now={c.now} then={c.peak}/></div></div>
+      <div className="wk-card"><div className="wk-title">{t('weekly.leaderboard', 'Field leaderboard')}<small>{t('weekly.leaderboardSub', 'Change vs previous pass, worst first')}</small></div>
         <div className="wk-board">{board.map(({ f, d, now }, i) => <button key={f.id} className={f.id === farm.id ? 'on' : ''} onClick={() => onSelect(f.id)}><span className="rank">{i + 1}</span><span className="nm">{f.name}</span><b>{now !== undefined ? now.toFixed(2) : '—'}</b><em className={d === undefined ? '' : d >= 0 ? 'up' : 'down'}>{d === undefined ? 'no data' : `${d >= 0 ? '+' : ''}${d.toFixed(2)}`}</em></button>)}</div>
         <small className="wk-note">Real live Sentinel-2 satellite data, not demo. The satellite passes every ~5 days, so the daily view shows one bar per clear pass (under 30% cloud); weekly and monthly views average the passes in each period. These are satellite estimates, not yet checked against measurements taken on your farm (soil samples or plant counts).</small>
         <AoiHealthScorePie farmName={farm.name} crop={farm.crop} areaHa={farm.area} analysis={farm.analysis} passes={farm.passes} />

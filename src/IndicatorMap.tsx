@@ -441,7 +441,10 @@ export default function IndicatorMap({
   useEffect(() => {
     if (defaultAoiClipped) setAoiOnly(true)
   }, [defaultAoiClipped])
-  const [locked, setLocked] = useState(() => localStorage.getItem('seva-map-lock') === '1')
+  const [locked, setLocked] = useState(() => {
+    const saved = localStorage.getItem('seva-map-lock')
+    return saved !== null ? saved === '1' : Boolean(liteMode)
+  })
   const [mapObj, setMapObj] = useState<L.Map | null>(null)
 
   /**
@@ -881,6 +884,7 @@ export default function IndicatorMap({
     const el = element.current
     if (!el) return
     el.classList.toggle('is-locked', locked)
+    el.style.touchAction = locked ? 'pan-y' : 'none'
     for (const mode of ['default', 'black', 'white']) {
       el.classList.toggle(`bg-${mode}`, mode === bgMode)
     }
@@ -909,11 +913,7 @@ export default function IndicatorMap({
         }
       })
 
-      if (locked) {
-        // When locking, fit AOI cleanly to full boundary
-        const [w, s, e, n] = farmBBox(farm)
-        m.fitBounds(L.latLngBounds([s, w], [n, e]), { padding: [30, 30], maxZoom: 19, animate: false })
-      } else {
+      if (!locked) {
         // When unlocking, allow zooming out freely without resetting view or bounds
         m.setMinZoom(3)
         m.setMaxZoom(19)
@@ -2087,11 +2087,12 @@ export default function IndicatorMap({
         <button
           className={`ix-tb-btn ${locked ? 'on is-locked-btn' : ''}`}
           onClick={() => setLocked(!locked)}
-          title={locked ? 'Map is locked at 75% scale. Click to unlock pan & zoom.' : 'Map is live. Click to lock at 75% scale.'}
+          title={locked ? t('map.lockTitle') : t('map.unlockTitle')}
+          aria-pressed={locked}
         >
           {locked ? <Lock size={15}/> : <LockOpen size={15}/>}
-          <span>{locked ? 'Locked' : 'Unlocked'}</span>
-          <b className="ix-btn-badge">{locked ? '75% Locked' : 'Live'}</b>
+          <span>{locked ? t('map.lockedShort') : t('map.unlockedShort')}</span>
+          <b className="ix-btn-badge">{locked ? 'Locked' : 'Live'}</b>
         </button>
 
         <button
@@ -2132,6 +2133,18 @@ export default function IndicatorMap({
             }
           }}
         />
+
+        <button
+          type="button"
+          className={`ix-lock ${locked ? 'on' : ''}`}
+          onClick={() => setLocked(v => !v)}
+          aria-pressed={locked}
+          aria-label={locked ? t('map.unlockBtn') : t('map.lockBtn')}
+          title={locked ? t('map.lockTitle') : t('map.unlockTitle')}
+        >
+          {locked ? <Lock size={15} /> : <LockOpen size={15} />}
+          <span>{locked ? t('map.lockedShort') : t('map.unlockedShort')}</span>
+        </button>
 
         {/* Lite Virtual Layers & Planning Overlay Telemetry Badges (Clipped Map HUD) */}
         {(liteVirtualLayers.soil ||

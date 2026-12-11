@@ -32,6 +32,8 @@ export interface BuildIdentity {
 export type UpdateCallback = (info: AppVersionInfo) => void;
 
 export const LIVE_SITE_ORIGIN = 'https://sevagis.dpdns.org';
+export const GITHUB_RAW_VERSION_URL =
+  'https://raw.githubusercontent.com/virahitvin8/seva-gis/main/public/version.json';
 export const DEFAULT_APK_RELEASE_URL =
   'https://github.com/virahitvin8/seva-gis/releases/latest/download/seva-gis-latest.apk';
 
@@ -208,14 +210,13 @@ class AppUpdateService {
       `/version.json?t=${Date.now()}`,
       `/updates/latest.json?t=${Date.now()}`,
     ];
-    if (window.location.origin !== LIVE_SITE_ORIGIN && window.location.hostname !== 'localhost') {
-      // Same-origin already points to deployed host
-    } else if (window.location.hostname === 'localhost' && (window as any).Capacitor) {
+    if (window.location.origin !== LIVE_SITE_ORIGIN || Boolean((window as any).Capacitor)) {
       candidateUrls.push(
         `${LIVE_SITE_ORIGIN}/version.json?t=${Date.now()}`,
         `${LIVE_SITE_ORIGIN}/updates/latest.json?t=${Date.now()}`
       );
     }
+    candidateUrls.push(`${GITHUB_RAW_VERSION_URL}?t=${Date.now()}`);
 
     for (const url of candidateUrls) {
       try {

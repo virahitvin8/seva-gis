@@ -183,11 +183,21 @@ export function loadGsiScript(): Promise<boolean> {
   if ((window as any).google?.accounts?.oauth2) return Promise.resolve(true)
 
   return new Promise((resolve) => {
-    const existing = document.getElementById('google-gsi-client')
+    const existing = document.getElementById('google-gsi-client') as HTMLScriptElement | null
     if (existing) {
-      existing.addEventListener('load', () => resolve(true))
-      existing.addEventListener('error', () => resolve(false))
-      return
+      const state = existing.getAttribute('data-gsi-state')
+      if (state === 'loaded') {
+        resolve(Boolean((window as any).google?.accounts?.oauth2))
+        return
+      }
+      if (state === 'error') {
+        existing.remove()
+      } else {
+        const timer = setTimeout(() => resolve(Boolean((window as any).google?.accounts?.oauth2)), 6000)
+        existing.addEventListener('load', () => { clearTimeout(timer); resolve(Boolean((window as any).google?.accounts?.oauth2)) }, { once: true })
+        existing.addEventListener('error', () => { clearTimeout(timer); resolve(false) }, { once: true })
+        return
+      }
     }
 
     const script = document.createElement('script')
@@ -195,8 +205,18 @@ export function loadGsiScript(): Promise<boolean> {
     script.src = 'https://accounts.google.com/gsi/client'
     script.async = true
     script.defer = true
-    script.onload = () => resolve(true)
+    const timer = setTimeout(() => {
+      script.setAttribute('data-gsi-state', 'error')
+      resolve(false)
+    }, 8000)
+    script.onload = () => {
+      clearTimeout(timer)
+      script.setAttribute('data-gsi-state', 'loaded')
+      resolve(Boolean((window as any).google?.accounts?.oauth2))
+    }
     script.onerror = () => {
+      clearTimeout(timer)
+      script.setAttribute('data-gsi-state', 'error')
       console.warn('[Google Vault] Could not load Google Identity Services script')
       resolve(false)
     }
@@ -213,6 +233,8 @@ export function loadGsiScript(): Promise<boolean> {
  */
 let runtimeGoogleClientId = ''
 let runtimeRedirectAvailable = false
+let runtimeStatusChecked = false
+const LIVE_AUTH_ORIGIN = 'https://sevagis.dpdns.org'
 
 export function getGoogleClientId(): string {
   const envId = (import.meta as any).env?.VITE_GOOGLE_CLIENT_ID
@@ -226,41 +248,66 @@ export function isGoogleRedirectOAuthAvailable(): boolean {
 
 export async function discoverRuntimeGoogleClientId(): Promise<{ configured: boolean; clientId: string; redirectAvailable: boolean }> {
   const existing = getGoogleClientId()
-  if (isRealGoogleClientId(existing)) {
+  if (isRealGoogleClientId(existing) && runtimeStatusChecked) {
     return { configured: true, clientId: existing, redirectAvailable: runtimeRedirectAvailable }
   }
-  try {
-    const res = await fetch('/api/auth/google/status', { signal: AbortSignal.timeout(4000) })
-    if (res.ok) {
-      const data = await res.json()
-      if (data?.configured && typeof data.clientId === 'string' && isRealGoogleClientId(data.clientId)) {
-        runtimeGoogleClientId = data.clientId.trim()
-        runtimeRedirectAvailable = Boolean(data.redirectAvailable)
-        return { configured: true, clientId: runtimeGoogleClientId, redirectAvailable: runtimeRedirectAvailable }
+
+  const statusUrls = ['/api/auth/google/status']
+  if (typeof window !== 'undefined' && ((window as any).Capacitor || window.location.origin !== LIVE_AUTH_ORIGIN)) {
+    statusUrls.push(`${LIVE_AUTH_ORIGIN}/api/auth/google/status`)
+  }
+
+  for (const url of statusUrls) {
+    try {
+      const res = await fetch(url, { signal: AbortSignal.timeout(4000) })
+      if (res.ok) {
+        const data = await res.json()
+        runtimeStatusChecked = true
+        runtimeRedirectAvailable = Boolean(data?.redirectAvailable)
+        if (data?.configured && typeof data.clientId === 'string' && isRealGoogleClientId(data.clientId)) {
+          runtimeGoogleClientId = data.clientId.trim()
+          return { configured: true, clientId: runtimeGoogleClientId, redirectAvailable: runtimeRedirectAvailable }
+        }
+        if (isRealGoogleClientId(existing)) {
+          return { configured: true, clientId: existing, redirectAvailable: runtimeRedirectAvailable }
+        }
       }
-      runtimeRedirectAvailable = Boolean(data?.redirectAvailable)
+    } catch {
+      // Offline or status endpoint unavailable on this origin
     }
-  } catch {
-    // Offline or status endpoint unavailable
+  }
+
+  if (isRealGoogleClientId(existing)) {
+    return { configured: true, clientId: existing, redirectAvailable: runtimeRedirectAvailable }
   }
   return { configured: false, clientId: '', redirectAvailable: false }
 }
 
 export async function startGoogleRedirectSignIn(customEmail?: string, includeDriveScope = false): Promise<{ redirected: boolean; error?: string }> {
-  try {
-    const qs = new URLSearchParams()
-    if (includeDriveScope) qs.set('drive', '1')
-    if (customEmail && customEmail.includes('@')) qs.set('login_hint', customEmail.trim())
-    const res = await fetch(`/api/auth/google/url?${qs.toString()}`, { signal: AbortSignal.timeout(5000) })
-    const data = await res.json()
-    if (res.ok && data?.authUrl) {
-      window.location.assign(data.authUrl)
-      return { redirected: true }
-    }
-    return { redirected: false, error: data?.message || 'Google OAuth redirect URL is not configured on this server.' }
-  } catch (err: any) {
-    return { redirected: false, error: err?.message || 'Could not reach server OAuth endpoint.' }
+  const qs = new URLSearchParams()
+  if (includeDriveScope) qs.set('drive', '1')
+  if (customEmail && customEmail.includes('@')) qs.set('login_hint', customEmail.trim())
+
+  const urls = [`/api/auth/google/url?${qs.toString()}`]
+  if (typeof window !== 'undefined' && ((window as any).Capacitor || window.location.origin !== LIVE_AUTH_ORIGIN)) {
+    urls.push(`${LIVE_AUTH_ORIGIN}/api/auth/google/url?${qs.toString()}`)
   }
+
+  let lastError = 'Google OAuth redirect URL is not configured on this server.'
+  for (const url of urls) {
+    try {
+      const res = await fetch(url, { signal: AbortSignal.timeout(5000) })
+      const data = await res.json().catch(() => null)
+      if (res.ok && data?.authUrl) {
+        window.location.assign(data.authUrl)
+        return { redirected: true }
+      }
+      if (data?.message) lastError = data.message
+    } catch (err: any) {
+      lastError = err?.message || 'Could not reach server OAuth endpoint.'
+    }
+  }
+  return { redirected: false, error: lastError }
 }
 
 export async function consumeGoogleOAuthCallback(): Promise<{ user?: GoogleUser; error?: string } | null> {
@@ -371,11 +418,36 @@ export async function authenticateWithGoogle(
       : 'email profile openid'
 
     return await new Promise((resolve) => {
+      let settled = false
+      const finish = (result: { success: boolean; user?: GoogleUser; error?: string }) => {
+        if (settled) return
+        settled = true
+        clearTimeout(timeoutId)
+        resolve(result)
+      }
+      const timeoutId = setTimeout(() => {
+        finish({ success: false, error: 'Google sign-in timed out. Please try again or use Email Sign-Up.' })
+      }, 60000)
+
       try {
         const client = google.accounts.oauth2.initTokenClient({
           client_id: clientId,
           scope: scopeStr,
           hint: customEmail && customEmail.includes('@') ? customEmail : undefined,
+          error_callback: async (err: any) => {
+            const errType = err?.type || 'unknown'
+            console.warn('[Google Vault] GIS error_callback:', errType)
+            if ((errType === 'popup_failed_to_open' || errType === 'popup_closed') && runtimeRedirectAvailable) {
+              const redir = await startGoogleRedirectSignIn(customEmail, options.includeDriveScope)
+              if (redir.redirected) return
+            }
+            finish({
+              success: false,
+              error: errType === 'popup_failed_to_open'
+                ? 'Google sign-in popup was blocked. Allow popups or use Google Redirect / Email Sign-Up.'
+                : 'Google sign-in popup was closed before completing. Please try again or use Email Sign-Up.',
+            })
+          },
           callback: async (tokenResponse: any) => {
             if (tokenResponse.error) {
               console.warn('[Google Vault] Token error from Google OAuth:', tokenResponse.error)
@@ -383,13 +455,13 @@ export async function authenticateWithGoogle(
                 const redir = await startGoogleRedirectSignIn(customEmail, options.includeDriveScope)
                 if (redir.redirected) return
               }
-              resolve({ success: false, error: 'Google sign-in was cancelled or refused for this app. Try Email Sign-Up or continue as guest.' })
+              finish({ success: false, error: 'Google sign-in was cancelled or refused for this app. Try Email Sign-Up or continue as guest.' })
               return
             }
 
             const accessToken = tokenResponse.access_token
             if (!accessToken) {
-              resolve({ success: false, error: 'Google sign-in did not return an access token. Please try again.' })
+              finish({ success: false, error: 'Google sign-in did not return an access token. Please try again.' })
               return
             }
 
@@ -415,7 +487,7 @@ export async function authenticateWithGoogle(
                 if (options.includeDriveScope) {
                   void initGoogleDriveFolders(accessToken)
                 }
-                resolve({ success: true, user: googleUser })
+                finish({ success: true, user: googleUser })
                 return
               }
               console.warn('[Google Vault] Userinfo endpoint responded with', res.status)
@@ -423,14 +495,14 @@ export async function authenticateWithGoogle(
               console.warn('[Google Vault] Userinfo fetch error:', fetchErr)
             }
 
-            resolve({ success: false, error: 'Signed in with Google, but the profile could not be read. Please try again.' })
+            finish({ success: false, error: 'Signed in with Google, but the profile could not be read. Please try again.' })
           },
         })
 
         client.requestAccessToken({ prompt: options.includeDriveScope ? 'select_account consent' : 'select_account' })
       } catch (initErr: any) {
         console.warn('[Google Vault] GIS Client Init error:', initErr)
-        resolve({ success: false, error: 'Google sign-in could not start. Continue as guest or try again later.' })
+        finish({ success: false, error: 'Google sign-in could not start. Continue as guest or try again later.' })
       }
     })
   } catch (err: any) {

@@ -862,9 +862,10 @@ html[lang=hi] .open-badge,html[lang=te] .open-badge{display:none}
 .brand,.brand .wm{max-width:100%;overflow:hidden;white-space:nowrap}
 
 .ix-wrap{position:relative}
-.ix-lock{position:absolute;right:10px;bottom:96px;z-index:1000;display:inline-flex;align-items:center;gap:6px;padding:8px 11px;border-radius:999px;background:#fff;color:#35523f;box-shadow:0 3px 12px #0003;font-size:12px;font-weight:700}
-.ix-lock.on{background:#183e30;color:#b6f36a}
-.field-map.is-locked{cursor:default}
+.ix-lock{position:absolute;right:12px;top:12px;z-index:1000;display:inline-flex;align-items:center;gap:6px;padding:8px 12px;border-radius:999px;background:rgba(255,255,255,0.95);color:#0f172a;border:1.5px solid #cbd5e1;box-shadow:0 4px 14px rgba(15,23,42,0.16);font-size:12px;font-weight:800;cursor:pointer;touch-action:manipulation;backdrop-filter:blur(6px)}
+.ix-lock:focus-visible{outline:2px solid #059669;outline-offset:2px}
+.ix-lock.on{background:#183e30;color:#b6f36a;border-color:#2d6a4f}
+.field-map.is-locked{cursor:default;touch-action:pan-y !important}
 .field-map.is-locked ~ .leaflet-control-zoom{display:none}
 .field-map.is-locked .leaflet-control-zoom{display:none}
 

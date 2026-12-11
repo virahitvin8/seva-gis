@@ -3,13 +3,9 @@ import { RefreshCw, Sparkles, X, Download, CheckCircle2 } from 'lucide-react';
 import { appUpdateService, type AppVersionInfo } from '../services/appUpdateService';
 import { useI18n } from '../lib/i18n';
 
-const AUTO_UPDATE_SECONDS = 5;
-
 export default function AppUpdatePopup() {
   const { t } = useI18n();
   const [updateInfo, setUpdateInfo] = useState<AppVersionInfo | null>(null);
-  const [countdown, setCountdown] = useState<number>(AUTO_UPDATE_SECONDS);
-  const [paused, setPaused] = useState<boolean>(false);
   const [applying, setApplying] = useState<boolean>(false);
 
   useEffect(() => {
@@ -17,8 +13,6 @@ export default function AppUpdatePopup() {
       const detail = (ev as CustomEvent<AppVersionInfo>).detail;
       if (detail) {
         setUpdateInfo(detail);
-        setCountdown(AUTO_UPDATE_SECONDS);
-        setPaused(false);
         setApplying(false);
       }
     };
@@ -26,8 +20,6 @@ export default function AppUpdatePopup() {
     window.addEventListener('seva:update-available', handleEvent);
     const unsub = appUpdateService.onUpdateAvailable((info) => {
       setUpdateInfo(info);
-      setCountdown(AUTO_UPDATE_SECONDS);
-      setPaused(false);
       setApplying(false);
     });
 
@@ -37,17 +29,6 @@ export default function AppUpdatePopup() {
     };
   }, []);
 
-  // Automatic update countdown so mobile APK & web users update seamlessly
-  useEffect(() => {
-    if (!updateInfo || paused || applying) return;
-    if (countdown <= 0) {
-      void handleApplyNow();
-      return;
-    }
-    const timer = setTimeout(() => setCountdown((c) => c - 1), 1000);
-    return () => clearTimeout(timer);
-  }, [updateInfo, paused, applying, countdown]);
-
   const handleApplyNow = async () => {
     if (applying) return;
     setApplying(true);
@@ -55,7 +36,6 @@ export default function AppUpdatePopup() {
   };
 
   const handleDismiss = () => {
-    setPaused(true);
     if (updateInfo) {
       appUpdateService.dismissCurrentUpdate(updateInfo);
     }
@@ -64,9 +44,7 @@ export default function AppUpdatePopup() {
 
   if (!updateInfo) return null;
 
-  const progressPct = applying
-    ? 100
-    : Math.round(((AUTO_UPDATE_SECONDS - countdown) / AUTO_UPDATE_SECONDS) * 100);
+  const progressPct = applying ? 100 : 0;
 
   return (
     <div
@@ -89,11 +67,7 @@ export default function AppUpdatePopup() {
               </span>
             </div>
             <p className="text-xs text-slate-300 mt-0.5">
-              {applying
-                ? t('update.applying')
-                : paused
-                  ? t('update.subtitle')
-                  : `${t('update.autoIn')} ${countdown}s`}
+              {applying ? t('update.applying') : t('update.subtitle')}
             </p>
           </div>
         </div>
@@ -128,10 +102,10 @@ export default function AppUpdatePopup() {
       </div>
 
       <div className="mt-3 flex flex-wrap items-center justify-end gap-2">
-        {!applying && !paused && (
+        {!applying && (
           <button
             type="button"
-            onClick={() => setPaused(true)}
+            onClick={handleDismiss}
             className="px-3 py-1.5 rounded-full text-xs font-semibold text-slate-300 border border-slate-700 hover:bg-slate-800 cursor-pointer"
           >
             {t('update.later')}

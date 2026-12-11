@@ -2,13 +2,23 @@ import Dexie, { type Table } from 'dexie'
 
 export type User = { id: string; name: string; email: string; salt: string; hash: string; created: number }
 export type KV = { id: string; userId: string; key: string; value: string; updated: number }
+export type FarmRecord = { id: string; userId: string; name: string; lat: number; lon: number; polygon?: unknown[]; payload: string; updated: number }
+export type AnalysisRecord = { id: string; farmId: string; userId: string; kind: string; payload: string; created: number }
 
 class SevaDB extends Dexie {
   users!: Table<User, string>
   kv!: Table<KV, string>
+  farms!: Table<FarmRecord, string>
+  analyses!: Table<AnalysisRecord, string>
   constructor() {
     super('seva-gis')
     this.version(1).stores({ users: 'id, &email', kv: 'id, userId, key' })
+    this.version(2).stores({
+      users: 'id, &email',
+      kv: 'id, userId, key',
+      farms: 'id, userId, updated',
+      analyses: 'id, farmId, userId, created',
+    })
   }
 }
 export const db = new SevaDB()
@@ -66,7 +76,8 @@ let activeUser: string | null = null
 const rawSet = Storage.prototype.setItem, rawRemove = Storage.prototype.removeItem
 
 export async function registerOrLoginGoogleUser(googleUser: { id: string; name: string; email: string; picture?: string }) {
-  const email = googleUser.email.trim().toLowerCase()
+  const email = (googleUser.email || '').trim().toLowerCase()
+  if (!email) throw new Error('Google account did not provide an email address.')
   let user = await db.users.where('email').equals(email).first()
   if (!user) {
     const salt = crypto.getRandomValues(new Uint8Array(16))
@@ -147,11 +158,12 @@ Storage.prototype.setItem = function (key: string, value: string) {
   rawSet.call(this, key, value)
   if (this === localStorage && activeUser && isData(key)) {
     void db.kv.put({ id: `${activeUser}:${key}`, userId: activeUser, key, value: String(value), updated: Date.now() })
-    // If saving farms, auto-save as discrete files into the user's dedicated device folder
+    // If saving farms, auto-save as discrete files into the user's dedicated device folder & Dexie farms table
     if (key === 'seva-farms') {
       try {
         const parsed = JSON.parse(value)
         if (Array.isArray(parsed)) {
+          void syncFarmsToDexie(activeUser, parsed)
           scheduleSaveFarmsToFolder(activeUser, parsed)
           scheduleSyncUserDataToDrive(parsed)
         }
@@ -187,7 +199,138 @@ export async function restore(userId: string, text: string) {
 }
 export async function deleteAccount(userId: string) {
   await db.kv.where('userId').equals(userId).delete()
+  await db.farms.where('userId').equals(userId).delete()
+  await db.analyses.where('userId').equals(userId).delete()
   await deleteAccountFolder(userId)
   if (userId !== GUEST) await db.users.delete(userId)
+}
+
+async function syncFarmsToDexie(userId: string, farms: any[]): Promise<void> {
+  try {
+    const now = Date.now()
+    await db.farms.where('userId').equals(userId).delete()
+    if (farms.length > 0) {
+      await db.farms.bulkPut(
+        farms.map((f, idx) => ({
+          id: `${userId}:${String(f?.id || idx)}`,
+          userId,
+          name: String(f?.name || 'Farm'),
+          lat: Number(f?.lat || 0),
+          lon: Number(f?.lon || 0),
+          polygon: Array.isArray(f?.polygon) ? f.polygon : undefined,
+          payload: JSON.stringify(f),
+          updated: now,
+        }))
+      )
+    }
+  } catch {
+    // Non-fatal if IndexedDB is temporarily unavailable
+  }
+}
+
+export interface DatabaseStorageStats {
+  engine: string
+  usersCount: number
+  kvCount: number
+  farmsCount: number
+  analysesCount: number
+  quotaBytes: number | null
+  usageBytes: number | null
+  persisted: boolean
+  openSourceRepos: Array<{ name: string; repo: string; license: string; role: string }>
+}
+
+export const OPEN_SOURCE_DB_STACK = [
+  {
+    name: 'Dexie.js (IndexedDB)',
+    repo: 'https://github.com/dexie/Dexie.js',
+    license: 'Apache-2.0',
+    role: 'Primary local-first transactional database (users, kv, farms, analyses)',
+  },
+  {
+    name: 'DuckDB-WASM',
+    repo: 'https://github.com/duckdb/duckdb-wasm',
+    license: 'MIT',
+    role: 'In-browser columnar SQL & zonal statistics schema',
+  },
+  {
+    name: 'GeoParquet',
+    repo: 'https://github.com/opengeospatial/geoparquet',
+    license: 'Apache-2.0',
+    role: 'Cloud-native vectorized spatial export schema (EPSG:4326)',
+  },
+  {
+    name: 'GeoLibre',
+    repo: 'https://github.com/opengeos/GeoLibre',
+    license: 'MIT',
+    role: 'Zero-backend client-side GIS & open spatial catalog architecture',
+  },
+]
+
+export async function getDatabaseStorageStats(userId: string): Promise<DatabaseStorageStats> {
+  const [usersCount, kvCount, farmsCount, analysesCount] = await Promise.all([
+    db.users.count().catch(() => 0),
+    db.kv.where('userId').equals(userId).count().catch(() => 0),
+    db.farms.where('userId').equals(userId).count().catch(() => 0),
+    db.analyses.where('userId').equals(userId).count().catch(() => 0),
+  ])
+  let quotaBytes: number | null = null
+  let usageBytes: number | null = null
+  let persisted = false
+  try {
+    if (typeof navigator !== 'undefined' && navigator.storage) {
+      const est = await navigator.storage.estimate()
+      quotaBytes = typeof est.quota === 'number' ? est.quota : null
+      usageBytes = typeof est.usage === 'number' ? est.usage : null
+      if (typeof navigator.storage.persisted === 'function') {
+        persisted = await navigator.storage.persisted()
+      }
+    }
+  } catch {}
+  return {
+    engine: 'IndexedDB (Dexie.js v4) + OPFS',
+    usersCount,
+    kvCount,
+    farmsCount,
+    analysesCount,
+    quotaBytes,
+    usageBytes,
+    persisted,
+    openSourceRepos: OPEN_SOURCE_DB_STACK,
+  }
+}
+
+export async function exportOpenGeoDatabase(userId: string): Promise<string> {
+  const farmRows = await db.farms.where('userId').equals(userId).toArray().catch(() => [])
+  const features = farmRows.map((row) => {
+    let parsed: any = {}
+    try { parsed = JSON.parse(row.payload) } catch {}
+    const ring = Array.isArray(parsed.polygon) && parsed.polygon.length >= 3
+      ? parsed.polygon.map((pt: any) => Array.isArray(pt) ? [Number(pt[1] ?? pt[0]), Number(pt[0] ?? pt[1])] : [Number(pt?.lon ?? pt?.lng ?? row.lon), Number(pt?.lat ?? row.lat)])
+      : null
+    const closedRing = ring && ring.length >= 3
+      ? (ring[0][0] === ring[ring.length - 1][0] && ring[0][1] === ring[ring.length - 1][1] ? ring : [...ring, ring[0]])
+      : null
+    return {
+      type: 'Feature',
+      id: row.id,
+      properties: {
+        name: row.name,
+        crop: parsed.crop || null,
+        areaHa: parsed.areaHa || null,
+        updated: new Date(row.updated).toISOString(),
+      },
+      geometry: closedRing
+        ? { type: 'Polygon', coordinates: [closedRing] }
+        : { type: 'Point', coordinates: [row.lon, row.lat] },
+    }
+  })
+  return JSON.stringify({
+    type: 'FeatureCollection',
+    generator: 'SEVA.GIS Open-Source Database (Dexie.js + GeoParquet/RFC7946)',
+    crs: 'EPSG:4326',
+    exportedAt: new Date().toISOString(),
+    features,
+  }, null, 2)
 }
 

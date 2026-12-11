@@ -13,9 +13,10 @@ import {
   Smartphone,
   ExternalLink,
   ChevronDown,
-  ChevronUp
+  ChevronUp,
+  Database
 } from 'lucide-react'
-import { db, deleteAccount, restore, snapshot, type KV } from './lib/db'
+import { db, deleteAccount, exportOpenGeoDatabase, getDatabaseStorageStats, restore, snapshot, type DatabaseStorageStats, type KV } from './lib/db'
 import { useAccount } from './Auth'
 import {
   getVaultStatus,
@@ -48,6 +49,7 @@ export default function DataManager() {
   const [open, setOpen] = useState('')
   const [msg, setMsg] = useState('')
   const [vaultStatus, setVaultStatus] = useState<VaultStatus | null>(null)
+  const [dbStats, setDbStats] = useState<DatabaseStorageStats | null>(null)
   const [filesOpen, setFilesOpen] = useState(true)
   const [linking, setLinking] = useState(false)
 
@@ -56,6 +58,8 @@ export default function DataManager() {
     setRows(kvRows)
     const vs = await getVaultStatus(who.id)
     setVaultStatus(vs)
+    const stats = await getDatabaseStorageStats(who.id)
+    setDbStats(stats)
   }
 
   useEffect(() => {
@@ -333,6 +337,66 @@ export default function DataManager() {
           </button>
         </div>
       </div>
+
+      {/* Open-Source Database Storage (GitHub Repos Stack) */}
+      {dbStats && (
+        <div style={{ background: '#0b1929', color: '#e2e8f0', borderRadius: 12, padding: 16, display: 'grid', gap: 12, border: '1px solid #1e3a5f' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <Database size={18} color="#38bdf8" />
+              <h3 style={{ margin: 0, fontSize: 14, fontWeight: 700, color: '#fff' }}>
+                Open-Source Database Storage
+              </h3>
+            </div>
+            <span style={{ fontSize: 11, background: '#0c4a6e', color: '#7dd3fc', padding: '2px 8px', borderRadius: 6 }}>
+              {dbStats.engine}
+            </span>
+          </div>
+
+          <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap', fontSize: 11.5, color: '#cbd5e1' }}>
+            <span><b>{dbStats.farmsCount}</b> spatial farms</span>
+            <span><b>{dbStats.kvCount}</b> settings/cache keys</span>
+            <span><b>{dbStats.usersCount}</b> local profiles</span>
+            {dbStats.usageBytes != null && (
+              <span><b>{size(dbStats.usageBytes)}</b> used{dbStats.quotaBytes != null ? ` / ${(dbStats.quotaBytes / (1024 * 1024)).toFixed(0)} MB quota` : ''}</span>
+            )}
+          </div>
+
+          <div style={{ display: 'grid', gap: 6 }}>
+            {dbStats.openSourceRepos.map(r => (
+              <div key={r.name} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, padding: '6px 10px', borderRadius: 8, background: '#07111d', border: '1px solid #172d47', fontSize: 11 }}>
+                <div>
+                  <b style={{ color: '#f8fafc' }}>{r.name}</b> <span style={{ color: '#64748b' }}>({r.license})</span>
+                  <div style={{ color: '#94a3b8', fontSize: 10.5 }}>{r.role}</div>
+                </div>
+                <a href={r.repo} target="_blank" rel="noopener noreferrer" style={{ color: '#38bdf8', display: 'inline-flex', alignItems: 'center', gap: 4, textDecoration: 'none', fontWeight: 600, whiteSpace: 'nowrap' }}>
+                  GitHub <ExternalLink size={11} />
+                </a>
+              </div>
+            ))}
+          </div>
+
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            <button
+              onClick={async () => {
+                const geojson = await exportOpenGeoDatabase(who.id)
+                const blob = new Blob([geojson], { type: 'application/geo+json' })
+                await dispatchExport({
+                  category: 'data',
+                  fileName: `seva-spatial-db-${new Date().toISOString().slice(0, 10)}.geojson`,
+                  blob,
+                  mimeType: 'application/geo+json',
+                  customToast: 'Exported open-source GeoJSON spatial database',
+                })
+                setMsg('Exported open-source GeoJSON spatial database (EPSG:4326).')
+              }}
+              style={{ background: '#0284c7', color: '#ffffff', border: 'none', borderRadius: 6, padding: '6px 12px', fontSize: 11.5, fontWeight: 700, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 6 }}
+            >
+              <Download size={12} /> Export Open GeoJSON Database
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Backup & Actions */}
       <div className="dm-actions">

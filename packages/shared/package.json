@@ -1,0 +1,77 @@
+{
+  "name": "@seva-gis/shared",
+  "version": "1.0.0",
+  "type": "module",
+  "main": "dist/index.js",
+  "module": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "import": "./dist/index.js",
+      "types": "./dist/index.d.ts"
+    },
+    "./i18n": {
+      "import": "./dist/i18n.js",
+      "types": "./dist/i18n.d.ts"
+    },
+    "./seva": {
+      "import": "./dist/seva.js",
+      "types": "./dist/seva.d.ts"
+    },
+    "./googleDriveVault": {
+      "import": "./dist/googleDriveVault.js",
+      "types": "./dist/googleDriveVault.d.ts"
+    },
+    "./agro": {
+      "import": "./dist/agro.js",
+      "types": "./dist/agro.d.ts"
+    },
+    "./geo": {
+      "import": "./dist/geo.js",
+      "types": "./dist/geo.d.ts"
+    },
+    "./indicators": {
+      "import": "./dist/indicators.js",
+      "types": "./dist/indicators.d.ts"
+    },
+    "./raster": {
+      "import": "./dist/raster.js",
+      "types": "./dist/raster.d.ts"
+    },
+    "./hydro": {
+      "import": "./dist/hydro.js",
+      "types": "./dist/hydro.d.ts"
+    },
+    "./uiMode": {
+      "import": "./dist/uiMode.js",
+      "types": "./dist/uiMode.d.ts"
+    },
+    "./appRuntime": {
+      "import": "./dist/appRuntime.js",
+      "types": "./dist/appRuntime.d.ts"
+    },
+    "./observationQuality": {
+      "import": "./dist/observationQuality.js",
+      "types": "./dist/observationQuality.d.ts"
+    },
+    "./cropStageAdvisor": {
+      "import": "./dist/cropStageAdvisor.js",
+      "types": "./dist/cropStageAdvisor.d.ts"
+    }
+  },
+  "scripts": {
+    "build": "tsc",
+    "dev": "tsc --watch",
+    "typecheck": "tsc --noEmit"
+  },
+  "peerDependencies": {
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "dexie": "^4.4.6"
+  },
+  "devDependencies": {
+    "typescript": "^5.7.0",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0"
+  }
+}

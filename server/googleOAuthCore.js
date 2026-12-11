@@ -5,6 +5,8 @@ const OAUTH_TICKET_TTL_MS = 2 * 60 * 1000;
 
 const ALLOWED_ORIGINS = new Set([
   'https://sevagis.dpdns.org',
+  'https://localhost',
+  'capacitor://localhost',
   'http://localhost:8443',
   'http://127.0.0.1:8443',
   'http://localhost:8081',
